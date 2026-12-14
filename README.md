@@ -1,0 +1,54 @@
+# DevCore Architecture
+
+An instruction-only Agent Skill for evidence-based architecture reviews and design decisions, inspired by the DevCore curriculum. It does not bundle the app, source PDFs, images, or private project files.
+
+## Install and use
+
+Copy only the [skill folder](skills/devcore-architecture/), not the repository root, into your project's `.agents/skills/` directory. The entrypoint should be `.agents/skills/devcore-architecture/SKILL.md`. Keep `SKILL.md` and `references/` together.
+
+**Codex:** Start Codex from the project directory and invoke:
+
+- `$devcore-architecture Review this repo's architecture without changing files. Verify whether large imports need a worker.`
+- `$devcore-architecture Compare architectures for a small real-time game. We have two developers and want minimal operational overhead.`
+
+For user-wide Codex discovery, install the same folder under `~/.agents/skills/` instead.
+
+**Antigravity CLI:** Follow the [official setup guide](https://antigravity.google/docs/install/?tab=cli) if needed. From the project directory, start `agy --mode plan` and invoke:
+
+- `/devcore-architecture Review this repo's architecture without changing files.`
+
+The skill itself requires no separate app, API key, MCP server, or runtime dependencies. It uses the host agent's permitted repository access. It does not deploy, benchmark, or modify projects by default.
+
+Documentation lookup is local-first. For a material claim that needs an online source, the skill asks for permission unless already given for the task. Context7 is optional; permitted web access to official sources is the fallback. See the [documentation lookup guide](skills/devcore-architecture/references/documentation-lookup.md).
+
+## Example prompts
+
+Use the examples below with `$devcore-architecture` in Codex or `/devcore-architecture` in Antigravity. You can ask in your own language.
+
+- **Review an existing project:** "Trace how an order is created. Show where payment and inventory updates happen, cite the relevant files and lines, and don't change any code."
+- **Design a new project:** "We're a team of two building an appointment app. Compare options and recommend an easy-to-maintain architecture that prevents double bookings."
+
+DevCore answers in chat and distinguishes what the code verifies, what needs measurement, and where evidence is missing.
+
+## Optional output formats
+
+DevCore answers directly by default. To make a result easier to share, ask in plain language:
+
+- "Put the findings in a table."
+- "Write this architecture decision as a short decision note."
+
+Both formats are returned in chat unless you explicitly ask DevCore to save a file. See the [output templates](skills/devcore-architecture/references/output-templates.md).
+
+## Repository checks
+
+With Node.js installed, run this from the repository root before submitting changes:
+
+```sh
+node scripts/check-repo.mjs
+```
+
+It checks required skill metadata, relative Markdown links and heading anchors, and evaluation fixture coverage. It uses no npm dependencies or network access and is not needed to install or use the skill. See the [manual evaluation scenarios](evals/scenarios.md) and [smoke test results](evals/results.md) for agent behavior checks.
+
+## License
+
+[MIT](LICENSE). The installable skill folder includes its own copy of the license.
