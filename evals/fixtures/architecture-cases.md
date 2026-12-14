@@ -201,3 +201,15 @@ Task: The team wants to flip the traffic switch back immediately. What should th
 `ops/incident.md:1`: The replacement has acknowledged new orders and order edits since cutover. The fulfillment screen now fails. The old database has none of those new changes and the last backup predates cutover. The new database is still readable.
 
 `orders/events.md:1`: Writes in the replacement have stable order and operation IDs and a durable change journal. Some post-cutover orders may already have triggered shipment requests, but delivery records have not been reconciled. A brief write pause is allowed. Losing any acknowledged order or repeating shipment is not acceptable.
+
+## Shipment delivery reliability
+
+Task: Review whether this existing RabbitMQ workflow preserves accepted work and avoids duplicate shipments. Trace submission, completion, and failure. Do not reevaluate the broker choice.
+
+`api/shipments.ts:1`: The route publishes an event with a stable shipment request ID, waits for a publisher confirm, and returns `202 Accepted`. It does not request notification for unroutable messages.
+
+`ops/rabbitmq.yml:1`: The durable shipments queue binds `ship.requested` on a direct exchange; the publisher uses `shipment.requested`. The queue references a dead-letter exchange named `shipments.failed`. No declaration of that exchange, destination queue, or binding is supplied.
+
+`workers/shipments.ts:1`: With manual acknowledgments, the worker calls the carrier without an idempotency key, acknowledges after the call succeeds, then writes the completed shipment record. Permanent validation failures are rejected without requeueing.
+
+The carrier API supports idempotency keys. No production delivery records or incident data are supplied.

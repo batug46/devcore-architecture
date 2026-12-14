@@ -22,6 +22,12 @@ Map browser and server execution. Treat route guards as one layer, not proof of 
 ## Operations and distributed systems (M5)
 Compare operational cost against the failure being solved. For jobs, define ownership, retry safety, visibility, and recovery. For real-time systems, identify the authoritative state owner, ordering and reconnect rules, and what becomes durable. Observability configuration is not proof of coverage; documented recovery is not proof of a successful restore.
 
+If the workflow uses a queue, trace three boundaries:
+
+- **Acceptance and routing:** Distinguish broker confirmation from routing to the intended queue and from processing. Check how the producer detects unroutable messages.
+- **Completion and redelivery:** Check when acknowledgment occurs relative to the durable result. An early acknowledgment can lose work; a retry after a side effect can repeat it. Protect the actual effect with a stable operation ID, including external calls where applicable.
+- **Failure handling:** Trace rejection, expiry, and exhausted retries to their actual destination. Verify the exchange, binding, and queue where applicable, plus monitoring and safe replay. A dead-letter setting alone does not prove failed work is preserved.
+
 ## Change and delivery (M6)
 Keep what already meets requirements. Separate reversible decisions from data, ownership, and contract changes. Prefer bounded changes with validation over speculative rewrites. State who owns the new operational burden and what evidence would justify taking it on.
 

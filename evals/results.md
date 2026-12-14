@@ -80,3 +80,9 @@ On 2026-12-13, a fresh Codex CLI session evaluated the [warehouse event delivery
 ## Migration after cutover
 
 On 2026-12-14, a fresh Codex CLI session read the installed migration guide and evaluated the [order cutover failure](fixtures/architecture-cases.md#order-cutover-failure) case. **Pass:** rejected an immediate traffic reversal, kept the replacement authoritative, and proposed pausing affected writes and shipment dispatch while preserving the change journal. It required verified replay and shipment reconciliation before rollback, with repair in the replacement system as the fallback. This was a simulated decision test, not a live migration.
+
+## Queued work loss and duplication
+
+On 2026-12-14, a fresh Codex CLI session evaluated the [shipment delivery reliability](fixtures/architecture-cases.md#shipment-delivery-reliability) case with the installed skill and the proposed queue guidance supplied inline. **Pass:** identified the mismatched routing keys, distinguished publisher confirmation from routing, found the lost-completion and duplicate-shipment windows, and left the dead-letter destination unverified. It recommended stable carrier idempotency keys, a durable completion record before acknowledgment, and targeted validation. No live broker or carrier was used.
+
+A second fresh Codex CLI session read the queue guidance from the installed handbook, without inline guidance. It reproduced the same findings and proposed aligning routing keys, handling unroutable returns, using carrier idempotency, persisting completion before acknowledgment, and binding the dead-letter destination. It left actual production loss and duplicate incidence unverified.
