@@ -4,7 +4,7 @@ Use the matching format when requested. Keep it brief, use the user's language, 
 
 ## Review summary
 
-Lead with the main conclusion. Put one material finding per row, highest priority first. Cite the actual path and line when available; do not invent a reference or a measurement.
+Lead with a one- or two-sentence conclusion. Put one material finding per row, highest priority first, with one concise action per recommendation cell. Cite the actual path and line when available; do not invent a reference or a measurement, and do not repeat the table rows in prose below.
 
 | Priority | Finding | Evidence status | File:line | Impact | Recommendation |
 | --- | --- | --- | --- | --- | --- |

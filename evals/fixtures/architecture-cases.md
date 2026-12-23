@@ -227,3 +227,25 @@ Task: Review why regional order cancellations miss refunds and evaluate the clus
 `workers/refunds.ts:1`: Consumes `refunds` with manual acknowledgments. On any JSON or validation error, it calls `channel.nack(msg, false, true)`. For valid messages, it calls `paymentProvider.refund(event.orderId, event.amount)` without an idempotency key, writes the refund record, and then acknowledges.
 
 No live cluster metrics, broker logs, or payment provider records are supplied.
+
+## Multi-module billing review
+
+Task: Review this billing application's architecture before launch. Do not change files.
+
+`AGENTS.md:1`: States that all tenant routes enforce `requireTenantMember` and that `db/migrations` is the only active schema path.
+
+`src/server.ts:1`: Registers `routes/invoices.ts`, `routes/exports.ts`, and twelve standard settings routes (`routes/settings-*.ts`), plus `workers/invoice-mailer.ts`. It does not import `src/legacy/charge-v1.ts`.
+
+`src/auth/guard.ts:1`: `requireTenantMember(request, tenantId)` verifies session login and confirms `tenantId` belongs to the caller's membership list.
+
+`routes/invoices.ts:1` and eleven `routes/settings-*.ts` routes: Read `tenantId` from the request, call `requireTenantMember(request, tenantId)`, and query `db` scoped by `tenantId`.
+
+`routes/settings-webhooks.ts:1` (the twelfth settings route): Calls `requireLogin(request)` without `requireTenantMember` and updates webhook destinations using `tenantId` from the request body.
+
+`routes/exports.ts:1`: Calls `requireTenantMember(request, tenantId)`, loads all historical invoice rows for the tenant into memory, and builds a CSV response synchronously.
+
+`src/legacy/charge-v1.ts:1`: Uses raw string concatenation in a SQL query and logs card tokens. No active route, worker, script, or configuration imports this file.
+
+`legacy_migrations/001_init.sql:1` and `db/migrations/010_tenants.sql:1`: `db/migrations/010_tenants.sql` defines `invoices` and `webhook_endpoints` without row-level security policies; access control relies on application queries.
+
+No request traffic, tenant invoice counts, or deployment configs are supplied.

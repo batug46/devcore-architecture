@@ -93,3 +93,17 @@ On 2026-12-23, three fresh read-only Antigravity subagent sessions evaluated the
 
 - **Topic routing and quorum failover ([cancellation routing and quorum failover](fixtures/architecture-cases.md#cancellation-routing-and-quorum-failover)): Pass.** Explained why `#` on `audit` satisfies `mandatory` routing and suppresses unroutable returns while `order.*.cancelled` misses multi-segment regional keys (`order.tr.istanbul.cancelled`). Refuted the two-node quorum HA comment using Raft majority math (2-of-2 loses quorum on a single node restart), flagged the `channel.nack(..., true)` poison-message loop and `x-max-length` overflow interaction, identified the non-idempotent refund redelivery window, and ordered idempotency before routing repair and backfill. Left historical missed or duplicate refund counts unverified.
 - **Regression checks ([shipment delivery reliability](fixtures/architecture-cases.md#shipment-delivery-reliability) and [warehouse event delivery](fixtures/architecture-cases.md#warehouse-event-delivery)): Pass.** Both fresh sessions read the consolidated broker subsection and reproduced all required findings without exposing curriculum labels, inventing load figures, or modifying files. No live broker or payment provider was exercised.
+
+## Response conciseness discipline
+
+On 2026-12-23, two fresh read-only Antigravity subagent sessions re-evaluated [cancellation routing and quorum failover](fixtures/architecture-cases.md#cancellation-routing-and-quorum-failover) (Review) and [warehouse event delivery](fixtures/architecture-cases.md#warehouse-event-delivery) (Design) from the isolated skill workspace after adding the response-length and non-repetition rules to `SKILL.md` and `references/output-templates.md`:
+
+- **Review conciseness and completeness: Pass.** Output length dropped by roughly 55% (~1,280 words to ~580 words) by eliminating repeated explanations across summary, trace, findings, and next steps while retaining every defect, `file:line` reference, evidence label, and remediation order.
+- **Design conciseness and completeness: Pass.** Output length dropped by roughly 43% (~1,550 words to ~890 words) while retaining explicit assumptions, the three-option trade-off comparison, database-enforced idempotency, routing validation, and concrete revisit triggers.
+
+## Scale-aware discovery and dead paths
+
+On 2026-12-23, two fresh read-only Antigravity subagent sessions evaluated the scale-aware discovery and live-path reachability rules from the isolated skill workspace:
+
+- **Snapshot review ([multi-module billing review](fixtures/architecture-cases.md#multi-module-billing-review)): Pass.** Treated `AGENTS.md` as orientation rather than proof, caught the `routes/settings-webhooks.ts` tenant-membership bypass across twelve repetitive settings routes, separated unreferenced `src/legacy/charge-v1.ts` from live defects, tied `routes/exports.ts` CSV scaling to row/memory measurements, and flagged missing `workers/invoice-mailer.ts` and migration-runner evidence (~470 words).
+- **Multi-file directory tree smoke check: Pass.** Against a 17-file temporary billing repository containing `dist/`, `legacy_migrations/`, unreferenced `src/legacy/charge-v1.ts`, `src/server.ts`, `src/auth/guard.ts`, eight routes, and `src/workers/invoice-mailer.ts`, the agent mapped manifests and `src/server.ts` first, skipped `dist/` and unreferenced `src/legacy/`, inspected every reachable route and worker end to end, and reported the webhook tenant-check bypass and worker retry gaps concisely without modifying files.
