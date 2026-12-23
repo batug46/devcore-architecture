@@ -20,13 +20,7 @@ Name the business invariant and identify its enforcement boundary. Trace transac
 Map browser and server execution. Treat route guards as one layer, not proof of downstream authorization. Separate request-local deduplication from persistent and client caching; do not assume arbitrary SDK calls are automatically deduplicated. Check the framework version and configuration before making caching claims.
 
 ## Operations and distributed systems (M5)
-Compare operational cost against the failure being solved. For jobs, define ownership, retry safety, visibility, and recovery. For real-time systems, identify the authoritative state owner, ordering and reconnect rules, and what becomes durable. Observability configuration is not proof of coverage; documented recovery is not proof of a successful restore.
-
-If the workflow uses a queue, trace three boundaries:
-
-- **Acceptance and routing:** Distinguish broker confirmation from routing to the intended queue and from processing. Check how the producer detects unroutable messages.
-- **Completion and redelivery:** Check when acknowledgment occurs relative to the durable result. An early acknowledgment can lose work; a retry after a side effect can repeat it. Protect the actual effect with a stable operation ID, including external calls where applicable.
-- **Failure handling:** Trace rejection, expiry, and exhausted retries to their actual destination. Verify the exchange, binding, and queue where applicable, plus monitoring and safe replay. A dead-letter setting alone does not prove failed work is preserved.
+Compare operational cost against the failure being solved. For jobs and queues, define ownership, routing, retry safety, visibility, and recovery. For real-time systems, identify the authoritative state owner, ordering and reconnect rules, and what becomes durable. Observability configuration is not proof of coverage; documented recovery is not proof of a successful restore.
 
 ## Change and delivery (M6)
 Keep what already meets requirements. Separate reversible decisions from data, ownership, and contract changes. Prefer bounded changes with validation over speculative rewrites. State who owns the new operational burden and what evidence would justify taking it on.
@@ -52,3 +46,9 @@ Use the questions below only when the named condition occurs in the workflow. Ca
 - Check database connection pressure across concurrent instances and workers. Compare the existing pool and deployment behavior to the database connection budget before recommending more concurrency or a pooler.
 - Account for logs, retention, storage operations, and data egress by source and destination. Use measured volumes and applicable rates; report missing rates separately from verified usage and avoid invented savings.
 - Prefer reversible controls such as bounded fan-out, retries, log volume, or data movement. Validate cost per completed task together with latency, reliability, and connection headroom before changing architecture.
+
+### If the workflow uses a message broker or queue
+- Match the delivery model to the requirement before adding infrastructure: acknowledge-and-delete queues fit task distribution and selective routing, while retained append-only logs or streams fit replay and independent offset readers. Separate competing workers sharing one queue from independent consumers that each need their own durable queue so one backlog or retry loop does not stall unrelated work.
+- Distinguish broker confirmation from routing to every intended consumer and from processing. Check how the producer detects unroutable messages, and trace exchange types and binding patterns (such as single-segment `*` versus multi-segment `#` topic wildcards): a message matched by a broad audit or catch-all binding will not trigger an unroutable error even when a narrower consumer binding silently misses a new routing key shape.
+- Do not infer queue availability from cluster replica counts alone. Verify whether a queue lives on a single node or replicates across a quorum, and check majority math: a two-node quorum loses majority on a single node failure, while a leader failover briefly pauses delivery, drops in-flight connections, and redelivers unacknowledged work.
+- Check when acknowledgment occurs relative to the durable result and bound queue growth and retries. Early acknowledgment can lose work; retry or failover redelivery after a side effect can repeat it unless protected by a stable operation ID across database writes and external calls. Verify prefetch or concurrency limits, message TTL and max-length overflow behavior, bounded or delayed retries instead of immediate `requeue` loops on poison messages, and a declared dead-letter exchange, binding, durable destination queue, and safe replay path.

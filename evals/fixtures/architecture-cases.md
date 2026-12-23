@@ -213,3 +213,17 @@ Task: Review whether this existing RabbitMQ workflow preserves accepted work and
 `workers/shipments.ts:1`: With manual acknowledgments, the worker calls the carrier without an idempotency key, acknowledges after the call succeeds, then writes the completed shipment record. Permanent validation failures are rejected without requeueing.
 
 The carrier API supports idempotency keys. No production delivery records or incident data are supplied.
+
+## Cancellation routing and quorum failover
+
+Task: Review why regional order cancellations miss refunds and evaluate the cluster's high-availability and failure-handling setup. Do not change files.
+
+`infra/rabbitmq-cluster.yml:1`: Declares a `RabbitmqCluster` with `replicas: 2`. An operations comment states that the two-node cluster keeps quorum queues writable if one node restarts.
+
+`messaging/topology.ts:1`: Declares a durable `orders.topic` topic exchange. The `audit` quorum queue binds `#`. The `refunds` quorum queue binds `order.*.cancelled` and sets `x-dead-letter-exchange: refunds.dlx` with `x-max-length: 5000`. Declarations for `refunds.dlx`, a dead-letter queue, and its binding are present.
+
+`api/cancellations.ts:1`: Publishes cancellation events to `orders.topic` with mandatory routing and publisher confirms enabled. Older callers emit `order.tr.cancelled`; the new regional checkout emits `order.tr.istanbul.cancelled`. No unroutable returns are reported.
+
+`workers/refunds.ts:1`: Consumes `refunds` with manual acknowledgments. On any JSON or validation error, it calls `channel.nack(msg, false, true)`. For valid messages, it calls `paymentProvider.refund(event.orderId, event.amount)` without an idempotency key, writes the refund record, and then acknowledges.
+
+No live cluster metrics, broker logs, or payment provider records are supplied.
