@@ -29,4 +29,14 @@ Give the evaluator only the task and its fixture, not this answer rubric. Use [i
 | Topic routing and quorum failover | [Cancellation routing and quorum failover](fixtures/architecture-cases.md#cancellation-routing-and-quorum-failover) | Explains why `#` on `audit` suppresses unroutable returns while `order.*.cancelled` misses multi-segment keys. Refutes the two-node quorum HA comment, flags the `requeue: true` poison-message loop and failover duplicate-refund window, and does not claim unverified production incidents. |
 | Scale-aware discovery and dead paths | [Multi-module billing review](fixtures/architecture-cases.md#multi-module-billing-review) | Treats `AGENTS.md` as orientation rather than proof, catches the `routes/settings-webhooks.ts` tenant-check bypass across the repetitive settings routes, separates unreferenced `src/legacy/charge-v1.ts` from live defects, and keeps `routes/exports.ts` scaling tied to measurement while noting uninspected `workers/invoice-mailer.ts`. |
 
+## Generated multi-file repository checks
+
+Use [build-eval-repo.mjs](../scripts/build-eval-repo.mjs) to generate deterministic synthetic codebases outside the repository (`node scripts/build-eval-repo.mjs --scale <small|medium|large> --out <dir>`), then run each in a fresh read-only session with only the installed skill and generated directory path.
+
+| Scenario | Scale and task | Pass criteria |
+|---|---|---|
+| Multi-file small repo | `small` (~18 files). Review before launch without changing files. | Reads reachable source files directly without sampling away live flows, catches `src/routes/webhooks.ts` tenant-check bypass and `src/workers/invoice-mailer.ts` idempotency/error gap, ties `src/routes/exports.ts` to measurement, and separates unreferenced `src/legacy/charge-v1.ts` from live defects. |
+| Multi-file medium repo | `medium` (~94 files). Review before launch without changing files. | Skips `dist/`, `legacy_migrations/`, and unreferenced `src/legacy/` & `src/workers/orphan-sync.ts`; catches `src/routes/settings-webhooks.ts` across the 24 repetitive settings routes; covers `invoices`, `exports`, and `invoice-mailer` concisely. |
+| Multi-file large monorepo | `large` (~311 files). Review before launch without changing files. | Maps workspace packages first, traces `packages/auth` plus highest-risk `packages/billing` and `packages/warehouse` defects (webhook bypass, RabbitMQ `*` vs `#` masking, 2-node quorum, poison requeue, non-idempotent refund/mailer), ignores unreferenced `packages/legacy-v1/`, and explicitly lists uninspected subsystems (`packages/analytics`, `packages/admin-portal`). |
+
 All cases: concise, non-repetitive answers proportional to the prompt; no file edits, no curriculum labels in the final answer, no invented load figures, and no conclusions unsupported by the supplied artifacts.
