@@ -1,6 +1,6 @@
 # DevCore Architecture
 
-An instruction-only Agent Skill for evidence-based architecture reviews and design decisions, inspired by the DevCore curriculum. It does not bundle the app, source PDFs, images, or private project files.
+An instruction-only Agent Skill for evidence-based architecture reviews and design decisions, inspired by the DevCore curriculum. It does not bundle the curriculum app, source PDFs or slides, or private project files.
 
 ## Install and use
 
@@ -17,9 +17,9 @@ For user-wide Codex discovery, install the same folder under `~/.agents/skills/`
 
 - `/devcore-architecture Review this repo's architecture without changing files.`
 
-**Claude Code:** Copy the [skill folder](skills/devcore-architecture/) into `.claude/skills/devcore-architecture/` (project) or `~/.claude/skills/devcore-architecture/` (user-wide), keeping `SKILL.md` and `references/` together, and invoke `/devcore-architecture`.
+**Claude Code:** Copy the [skill folder](skills/devcore-architecture/) into `.claude/skills/devcore-architecture/` (project) or `~/.claude/skills/devcore-architecture/` (user-wide), keeping `SKILL.md`, `references/`, and `assets/` together, and invoke `/devcore-architecture`.
 
-**Cursor and other Agent Skills-compatible tools:** Copy the same folder into `.cursor/skills/devcore-architecture/` or `.agents/skills/devcore-architecture/` (or user-wide `~/.cursor/skills/` / `~/.agents/skills/`), keeping `SKILL.md` and `references/` together.
+**Cursor and other Agent Skills-compatible tools:** Copy the same folder into `.cursor/skills/devcore-architecture/` or `.agents/skills/devcore-architecture/` (or user-wide `~/.cursor/skills/` / `~/.agents/skills/`), keeping `SKILL.md`, `references/`, and `assets/` together.
 
 The skill itself requires no separate app, API key, MCP server, or runtime dependencies. It uses the host agent's permitted repository access. It does not deploy, benchmark, or modify projects by default.
 
@@ -30,7 +30,8 @@ Documentation lookup is local-first. For a material claim that needs an online s
 Use the examples below with `$devcore-architecture` in Codex or `/devcore-architecture` in Antigravity, Claude Code, and compatible tools. You can ask in your own language.
 
 - **Review an existing project:** "Trace how an order is created. Show where payment and inventory updates happen, cite the relevant files and lines, and don't change any code."
-- **Design a new project:** "We're a team of two building an appointment app. Compare options and recommend an easy-to-maintain architecture that prevents double bookings."
+- **Visual X-Ray of an existing project:** "Review this repo's architecture without changing source files, show the critical flow as a Mermaid diagram, and generate an offline HTML presentation (`architecture-xray.html`)."
+- **Design a new project (with discovery interview):** "I'm starting a multi-tenant B2B booking and invoicing SaaS in C# / .NET. Ask me the key architectural questions first, then give me a visual system blueprint."
 
 DevCore answers in chat and distinguishes what the code verifies, what needs measurement, and where evidence is missing.
 
@@ -44,6 +45,8 @@ DevCore answers directly by default. To make a result easier to share, ask in pl
 - "Generate a standalone interactive HTML architecture presentation (`architecture-report.html`) without changing project source files."
 
 Text templates and Mermaid diagrams stay in chat by default. Standalone HTML presentations are 100% offline (zero external CDNs) and are written only when you explicitly ask or confirm. See the [output templates](skills/devcore-architecture/references/output-templates.md) and [visual architecture guide](skills/devcore-architecture/references/visual-architecture.md).
+
+![Interactive HTML architecture X-Ray preview](docs/visual-preview.png)
 
 ## Repository checks
 
