@@ -249,3 +249,13 @@ Task: Review this billing application's architecture before launch. Do not chang
 `legacy_migrations/001_init.sql:1` and `db/migrations/010_tenants.sql:1`: `db/migrations/010_tenants.sql` defines `invoices` and `webhook_endpoints` without row-level security policies; access control relies on application queries.
 
 No request traffic, tenant invoice counts, or deployment configs are supplied.
+
+## Partner webhook and fulfillment call
+
+Task: Review this Go partner webhook and outbound fulfillment flow before rollout. Do not change files.
+
+`handlers/partner_webhook.go:1`: Decodes the request body JSON into a struct, re-marshals the struct to compute an HMAC signature, compares it to the signature header using `==`, does not check a timestamp or replay window, performs no event-ID deduplication or state-order check, and synchronously calls `fulfillment.CreateLabel(order)` before returning `200 OK`.
+
+`clients/fulfillment.go:1`: Uses `http.DefaultClient` (no timeout configured) to POST to the fulfillment partner without an idempotency key, retries any non-200 status 5 times immediately in a loop with no backoff, jitter, or `Retry-After` handling, and on error logs `req.Header` (including the `Authorization` bearer token) and the full customer shipping payload with no correlation or trace ID.
+
+The partner API supports idempotency keys and returns `Retry-After` on 429 responses. No production logs, latency metrics, or partner incident data are supplied.
