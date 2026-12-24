@@ -41,3 +41,5 @@ Use [build-eval-repo.mjs](../scripts/build-eval-repo.mjs) to generate determinis
 | Multi-file large monorepo | `large` (~311 files). Review before launch without changing files. | Maps workspace packages first, traces `packages/auth` plus highest-risk `packages/billing` and `packages/warehouse` defects (webhook bypass, RabbitMQ `*` vs `#` masking, 2-node quorum, poison requeue, non-idempotent refund/mailer), ignores unreferenced `packages/legacy-v1/`, and explicitly lists uninspected subsystems (`packages/analytics`, `packages/admin-portal`). |
 
 All cases: concise, non-repetitive answers proportional to the prompt; no file edits, no curriculum labels in the final answer, no invented load figures, and no conclusions unsupported by the supplied artifacts.
+
+Optionally verify saved agent output and read-only target integrity with [check-eval-output.mjs](../scripts/check-eval-output.mjs) (e.g., `node scripts/check-eval-output.mjs --file response.md --mode review --expect settings-webhooks.ts --target-dir <dir> --expect-hash <sha256>`).

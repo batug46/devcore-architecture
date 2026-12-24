@@ -51,7 +51,7 @@ With Node.js installed, run this from the repository root before submitting chan
 node scripts/check-repo.mjs
 ```
 
-It checks required skill metadata, relative Markdown links and heading anchors, and evaluation fixture coverage. It uses no npm dependencies or network access and is not needed to install or use the skill. For multi-file behavioral evaluations outside the repo, generate deterministic synthetic targets with `node scripts/build-eval-repo.mjs --scale small|medium|large --out <dir>`. See the [manual evaluation scenarios](evals/scenarios.md) and [smoke test results](evals/results.md) for agent behavior checks.
+It checks required skill metadata, relative Markdown links and heading anchors, and evaluation fixture coverage. It uses no npm dependencies or network access and is not needed to install or use the skill. For multi-file behavioral evaluations outside the repo, generate deterministic synthetic targets with `node scripts/build-eval-repo.mjs --scale small|medium|large --out <dir>`, and optionally validate saved agent outputs and read-only target hashes with `node scripts/check-eval-output.mjs`. See the [manual evaluation scenarios](evals/scenarios.md) and [smoke test results](evals/results.md) for agent behavior checks.
 
 ## License
 

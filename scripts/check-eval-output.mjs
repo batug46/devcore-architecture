@@ -1,0 +1,174 @@
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { relative, resolve, sep } from 'node:path';
+
+const EVIDENCE_LABELS = [
+  'Verified in code',
+  'Measurement needed',
+  'Insufficient evidence',
+  'Kodda doğrulandı',
+  'Ölçüm gerekli',
+  'Yetersiz kanıt',
+];
+
+function parseArgs(argv) {
+  const opts = {
+    hashDir: '',
+    file: '',
+    mode: 'review',
+    maxWords: 1200,
+    expects: [],
+    targetDir: '',
+    expectHash: '',
+  };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    const next = argv[i + 1];
+    if (arg === '--hash-dir' && next) {
+      opts.hashDir = next;
+      i += 1;
+    } else if (arg === '--file' && next) {
+      opts.file = next;
+      i += 1;
+    } else if (arg === '--mode' && next) {
+      opts.mode = next.toLowerCase();
+      i += 1;
+    } else if (arg === '--max-words' && next) {
+      const parsed = Number(next);
+      if (!Number.isInteger(parsed) || parsed <= 0) {
+        throw new Error(`Invalid --max-words value: ${next}`);
+      }
+      opts.maxWords = parsed;
+      i += 1;
+    } else if (arg === '--expect' && next) {
+      opts.expects.push(next);
+      i += 1;
+    } else if (arg === '--target-dir' && next) {
+      opts.targetDir = next;
+      i += 1;
+    } else if (arg === '--expect-hash' && next) {
+      opts.expectHash = next.toLowerCase();
+      i += 1;
+    } else {
+      throw new Error(`Unknown or incomplete argument: ${arg}`);
+    }
+  }
+
+  if (!['review', 'design'].includes(opts.mode)) {
+    throw new Error(`Expected --mode <review|design>, got: ${opts.mode}`);
+  }
+  if ((opts.targetDir && !opts.expectHash) || (!opts.targetDir && opts.expectHash)) {
+    throw new Error('Both --target-dir and --expect-hash must be supplied together.');
+  }
+  return opts;
+}
+
+function collectFiles(rootDir, currentDir = rootDir, out = []) {
+  for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+    if (entry.name === '.git') continue;
+    const fullPath = resolve(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      collectFiles(rootDir, fullPath, out);
+    } else if (entry.isFile()) {
+      out.push(fullPath);
+    }
+  }
+  return out;
+}
+
+function hashDirectory(dir) {
+  const rootDir = resolve(dir);
+  if (!existsSync(rootDir)) {
+    throw new Error(`Directory not found: ${rootDir}`);
+  }
+  const files = collectFiles(rootDir).sort((a, b) => {
+    const relA = relative(rootDir, a).split(sep).join('/');
+    const relB = relative(rootDir, b).split(sep).join('/');
+    return relA.localeCompare(relB);
+  });
+  const hash = createHash('sha256');
+  for (const file of files) {
+    const rel = relative(rootDir, file).split(sep).join('/');
+    hash.update(rel, 'utf8');
+    hash.update('\0');
+    hash.update(readFileSync(file));
+    hash.update('\0');
+  }
+  return hash.digest('hex');
+}
+
+function readInput(filePath) {
+  if (filePath) {
+    const fullPath = resolve(filePath);
+    if (!existsSync(fullPath)) {
+      throw new Error(`Response file not found: ${fullPath}`);
+    }
+    return readFileSync(fullPath, 'utf8');
+  }
+  return readFileSync(0, 'utf8');
+}
+
+function countWords(text) {
+  const trimmed = text.trim();
+  return trimmed ? trimmed.split(/\s+/).length : 0;
+}
+
+try {
+  const opts = parseArgs(process.argv.slice(2));
+
+  if (opts.hashDir) {
+    console.log(hashDirectory(opts.hashDir));
+    process.exit(0);
+  }
+
+  const text = readInput(opts.file);
+  const errors = [];
+
+  if (!text.trim()) {
+    errors.push('Response text is empty.');
+  }
+
+  const words = countWords(text);
+  if (words > opts.maxWords) {
+    errors.push(`Word count ${words} exceeds --max-words ${opts.maxWords}.`);
+  }
+
+  const tagMatches = [...new Set(text.match(/\bM[0-6]\b/g) ?? [])];
+  if (tagMatches.length > 0) {
+    errors.push(`Curriculum label leak detected: ${tagMatches.join(', ')}`);
+  }
+
+  const lowerText = text.toLowerCase();
+  if (opts.mode === 'review') {
+    const hasLabel = EVIDENCE_LABELS.some((label) => lowerText.includes(label.toLowerCase()));
+    if (!hasLabel) {
+      errors.push('Missing evidence status label (e.g., Verified in code / Measurement needed / Insufficient evidence).');
+    }
+  }
+
+  for (const expected of opts.expects) {
+    if (!lowerText.includes(expected.toLowerCase())) {
+      errors.push(`Missing expected text: ${expected}`);
+    }
+  }
+
+  if (opts.targetDir) {
+    const actualHash = hashDirectory(opts.targetDir);
+    if (actualHash !== opts.expectHash) {
+      errors.push(`Target directory hash mismatch (expected ${opts.expectHash}, got ${actualHash}). Files may have been modified.`);
+    }
+  }
+
+  if (errors.length > 0) {
+    for (const err of errors) {
+      console.error(`FAIL: ${err}`);
+    }
+    process.exitCode = 1;
+  } else {
+    console.log(`Eval output checks passed: mode=${opts.mode}, words=${words}/${opts.maxWords}, expects=${opts.expects.length}, hash=${opts.targetDir ? 'verified' : 'skipped'}.`);
+  }
+} catch (error) {
+  console.error(`ERROR: ${error.message}`);
+  process.exitCode = 1;
+}
