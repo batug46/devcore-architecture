@@ -23,7 +23,7 @@ Default to read-only. Do not edit, run builds or load tests, connect to producti
 
 ## Design
 
-1. Establish the critical workflows, data and trust boundaries, expected load, tolerable downtime, team capacity, and operating budget. Ask only for missing facts that could reverse the recommendation; otherwise state assumptions.
+1. Establish the critical workflows, data and trust boundaries, expected load, tolerable downtime, team capacity, and operating budget. Ask only for missing facts that could reverse the recommendation; otherwise state assumptions. For greenfield visual blueprints with missing constraints, run the brief discovery interview in the [visual architecture guide](references/visual-architecture.md) before drawing.
 2. Compare two or three viable options using the same criteria: delivery effort, operational cost, security and consistency, failure modes, and adaptability.
 3. Recommend the simplest architecture that meets today's constraints. Describe component responsibilities along the critical data flow. Name measurable or business triggers for moving to a more complex design. Do not recommend a rewrite because another language might be faster.
 
@@ -33,4 +33,4 @@ Output brief assumptions, options and trade-offs, the recommendation, and how to
 
 Keep responses concise, scannable, and proportional to the question and inspected scope. State each workflow step, finding, and fix once—do not repeat the same explanation across an opening summary, workflow trace, findings list, and next steps. Keep each finding, option, and next step to a few tight lines and save deeper expansion for follow-up questions.
 
-Answer directly by default. If the user asks for a findings table or a short decision note, use the matching [output template](references/output-templates.md). You may offer a table when several material findings need prioritization or a decision note when the team would benefit from recording a consequential choice. Do not offer a template for a simple question. Return the output in chat unless the user explicitly asks to save it to a file.
+Answer directly by default. If the user asks for a findings table or a short decision note, use the matching [output template](references/output-templates.md). For visual diagrams or interactive presentations, follow the [visual architecture guide](references/visual-architecture.md): include 1–2 concise Mermaid diagrams in chat when visual flow clarifies a review or design (read-only), and generate a standalone offline HTML presentation from [architecture-report-template.html](assets/architecture-report-template.html) only when the user asks for one or confirms a brief offer. You may offer a table, decision note, or visual presentation when a review or design warrants it; do not offer templates for simple questions. Return outputs in chat unless the user explicitly asks to save a file, and never edit project source files.

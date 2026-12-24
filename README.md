@@ -4,7 +4,7 @@ An instruction-only Agent Skill for evidence-based architecture reviews and desi
 
 ## Install and use
 
-Copy only the [skill folder](skills/devcore-architecture/), not the repository root, into your project's `.agents/skills/` directory. The entrypoint should be `.agents/skills/devcore-architecture/SKILL.md`. Keep `SKILL.md` and `references/` together.
+Copy only the [skill folder](skills/devcore-architecture/), not the repository root, into your project's `.agents/skills/` directory. The entrypoint should be `.agents/skills/devcore-architecture/SKILL.md`. Keep `SKILL.md`, `references/`, and `assets/` together.
 
 **Codex:** Start Codex from the project directory and invoke:
 
@@ -40,8 +40,10 @@ DevCore answers directly by default. To make a result easier to share, ask in pl
 
 - "Put the findings in a table."
 - "Write this architecture decision as a short decision note."
+- "Show this architecture flow as a Mermaid diagram in chat."
+- "Generate a standalone interactive HTML architecture presentation (`architecture-report.html`) without changing project source files."
 
-Both formats are returned in chat unless you explicitly ask DevCore to save a file. See the [output templates](skills/devcore-architecture/references/output-templates.md).
+Text templates and Mermaid diagrams stay in chat by default. Standalone HTML presentations are 100% offline (zero external CDNs) and are written only when you explicitly ask or confirm. See the [output templates](skills/devcore-architecture/references/output-templates.md) and [visual architecture guide](skills/devcore-architecture/references/visual-architecture.md).
 
 ## Repository checks
 

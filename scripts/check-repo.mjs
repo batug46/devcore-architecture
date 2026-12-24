@@ -74,9 +74,35 @@ function checkMetadata() {
   }
 }
 
+function checkHtmlTemplate() {
+  const templatePath = resolve(skillDir, 'assets/architecture-report-template.html');
+  const html = read(templatePath);
+  if (!html) return;
+  const externalUrls = [...html.matchAll(/https?:\/\/[^\s"'<>)]+/gi)]
+    .map((m) => m[0])
+    .filter((u) => u !== 'http://www.w3.org/2000/svg');
+  if (externalUrls.length) {
+    fail(templatePath, `external URLs are forbidden in offline template: ${externalUrls.join(', ')}`);
+  }
+  const dataMatch = html.match(/<script\s+id=["']arch-data["']\s+type=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/i);
+  if (!dataMatch) {
+    fail(templatePath, 'missing <script id="arch-data" type="application/json"> payload');
+    return;
+  }
+  try {
+    const parsed = JSON.parse(dataMatch[1]);
+    for (const key of ['mode', 'meta', 'lanes', 'nodes', 'edges', 'workflows']) {
+      if (!(key in parsed)) fail(templatePath, `sample #arch-data missing required key: ${key}`);
+    }
+  } catch (error) {
+    fail(templatePath, `invalid JSON inside #arch-data: ${error.message}`);
+  }
+}
+
 const fixtureLinks = new Map();
 const files = [resolve(root, 'README.md'), ...markdownFiles(skillDir), ...markdownFiles(resolve(root, 'evals'))];
 checkMetadata();
+checkHtmlTemplate();
 read(scenarios);
 
 for (const file of files) {

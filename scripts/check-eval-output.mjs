@@ -15,6 +15,7 @@ function parseArgs(argv) {
   const opts = {
     hashDir: '',
     file: '',
+    html: '',
     mode: 'review',
     maxWords: 1200,
     expects: [],
@@ -30,6 +31,9 @@ function parseArgs(argv) {
       i += 1;
     } else if (arg === '--file' && next) {
       opts.file = next;
+      i += 1;
+    } else if (arg === '--html' && next) {
+      opts.html = next;
       i += 1;
     } else if (arg === '--mode' && next) {
       opts.mode = next.toLowerCase();
@@ -114,6 +118,48 @@ function countWords(text) {
   return trimmed ? trimmed.split(/\s+/).length : 0;
 }
 
+function validateHtmlReport(htmlPath, expects, errors) {
+  const fullPath = resolve(htmlPath);
+  if (!existsSync(fullPath)) {
+    errors.push(`HTML report file not found: ${fullPath}`);
+    return;
+  }
+  const html = readFileSync(fullPath, 'utf8');
+  const externalUrls = [...html.matchAll(/https?:\/\/[^\s"'<>)]+/gi)]
+    .map((m) => m[0])
+    .filter((u) => u !== 'http://www.w3.org/2000/svg');
+  if (externalUrls.length > 0) {
+    errors.push(`HTML report contains external URLs (must be 100% offline): ${externalUrls.join(', ')}`);
+  }
+  const dataMatch = html.match(/<script\s+id=["']arch-data["']\s+type=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/i);
+  if (!dataMatch) {
+    errors.push('HTML report missing <script id="arch-data" type="application/json"> payload.');
+    return;
+  }
+  const rawJson = dataMatch[1];
+  const htmlTagLeaks = [...new Set(rawJson.match(/\bM[0-6]\b/g) ?? [])];
+  if (htmlTagLeaks.length > 0) {
+    errors.push(`Curriculum label leak in HTML #arch-data: ${htmlTagLeaks.join(', ')}`);
+  }
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (!parsed.meta || !parsed.meta.title) errors.push('HTML #arch-data missing meta.title.');
+    for (const key of ['lanes', 'nodes', 'edges', 'workflows']) {
+      if (!Array.isArray(parsed[key]) || parsed[key].length === 0) {
+        errors.push(`HTML #arch-data missing non-empty array: ${key}`);
+      }
+    }
+  } catch (error) {
+    errors.push(`Invalid JSON in HTML #arch-data: ${error.message}`);
+  }
+  const lowerJson = rawJson.toLowerCase();
+  for (const expected of expects) {
+    if (!lowerJson.includes(expected.toLowerCase())) {
+      errors.push(`HTML #arch-data missing expected text: ${expected}`);
+    }
+  }
+}
+
 try {
   const opts = parseArgs(process.argv.slice(2));
 
@@ -122,35 +168,42 @@ try {
     process.exit(0);
   }
 
-  const text = readInput(opts.file);
   const errors = [];
+  let words = 0;
 
-  if (!text.trim()) {
-    errors.push('Response text is empty.');
-  }
+  if (opts.file || !opts.html) {
+    const text = readInput(opts.file);
+    if (!text.trim()) {
+      errors.push('Response text is empty.');
+    }
 
-  const words = countWords(text);
-  if (words > opts.maxWords) {
-    errors.push(`Word count ${words} exceeds --max-words ${opts.maxWords}.`);
-  }
+    words = countWords(text);
+    if (words > opts.maxWords) {
+      errors.push(`Word count ${words} exceeds --max-words ${opts.maxWords}.`);
+    }
 
-  const tagMatches = [...new Set(text.match(/\bM[0-6]\b/g) ?? [])];
-  if (tagMatches.length > 0) {
-    errors.push(`Curriculum label leak detected: ${tagMatches.join(', ')}`);
-  }
+    const tagMatches = [...new Set(text.match(/\bM[0-6]\b/g) ?? [])];
+    if (tagMatches.length > 0) {
+      errors.push(`Curriculum label leak detected: ${tagMatches.join(', ')}`);
+    }
 
-  const lowerText = text.toLowerCase();
-  if (opts.mode === 'review') {
-    const hasLabel = EVIDENCE_LABELS.some((label) => lowerText.includes(label.toLowerCase()));
-    if (!hasLabel) {
-      errors.push('Missing evidence status label (e.g., Verified in code / Measurement needed / Insufficient evidence).');
+    const lowerText = text.toLowerCase();
+    if (opts.mode === 'review') {
+      const hasLabel = EVIDENCE_LABELS.some((label) => lowerText.includes(label.toLowerCase()));
+      if (!hasLabel) {
+        errors.push('Missing evidence status label (e.g., Verified in code / Measurement needed / Insufficient evidence).');
+      }
+    }
+
+    for (const expected of opts.expects) {
+      if (!lowerText.includes(expected.toLowerCase())) {
+        errors.push(`Missing expected text: ${expected}`);
+      }
     }
   }
 
-  for (const expected of opts.expects) {
-    if (!lowerText.includes(expected.toLowerCase())) {
-      errors.push(`Missing expected text: ${expected}`);
-    }
+  if (opts.html) {
+    validateHtmlReport(opts.html, opts.file ? [] : opts.expects, errors);
   }
 
   if (opts.targetDir) {
@@ -166,7 +219,7 @@ try {
     }
     process.exitCode = 1;
   } else {
-    console.log(`Eval output checks passed: mode=${opts.mode}, words=${words}/${opts.maxWords}, expects=${opts.expects.length}, hash=${opts.targetDir ? 'verified' : 'skipped'}.`);
+    console.log(`Eval output checks passed: mode=${opts.mode}, words=${words}/${opts.maxWords}, html=${opts.html ? 'verified' : 'skipped'}, expects=${opts.expects.length}, hash=${opts.targetDir ? 'verified' : 'skipped'}.`);
   }
 } catch (error) {
   console.error(`ERROR: ${error.message}`);

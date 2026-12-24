@@ -1,0 +1,1990 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DevCore Architecture Report</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --bg-dot: rgba(148, 163, 184, 0.11);
+      --panel: #11161f;
+      --card: #161c27;
+      --card-hover: #1c2432;
+      --border: #242d3d;
+      --border-strong: #344157;
+      --fg: #e6edf3;
+      --fg-muted: #8b949e;
+      --fg-subtle: #656f7c;
+      --accent: #58a6ff;
+      --accent-soft: rgba(88, 166, 255, 0.12);
+      --ok: #3fb950;
+      --ok-soft: rgba(63, 185, 80, 0.12);
+      --warn: #d29922;
+      --warn-soft: rgba(210, 153, 34, 0.14);
+      --risk: #f85149;
+      --risk-soft: rgba(248, 81, 73, 0.13);
+      --unverified: #6e7681;
+      --unverified-soft: rgba(110, 118, 129, 0.14);
+      --edge-default: #4b586e;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, ui-monospace, monospace;
+      --radius: 6px;
+      --radius-sm: 4px;
+    }
+
+    [data-theme="light"] {
+      --bg: #f5f7fa;
+      --bg-dot: rgba(15, 23, 42, 0.08);
+      --panel: #ffffff;
+      --card: #ffffff;
+      --card-hover: #f1f5f9;
+      --border: #d8dee9;
+      --border-strong: #b6c2d2;
+      --fg: #111827;
+      --fg-muted: #4b5563;
+      --fg-subtle: #6b7280;
+      --accent: #0969da;
+      --accent-soft: rgba(9, 105, 218, 0.09);
+      --ok: #1a7f37;
+      --ok-soft: rgba(26, 127, 55, 0.1);
+      --warn: #9a6700;
+      --warn-soft: rgba(154, 103, 0, 0.11);
+      --risk: #cf222e;
+      --risk-soft: rgba(207, 34, 46, 0.1);
+      --unverified: #57606a;
+      --unverified-soft: rgba(87, 96, 106, 0.1);
+      --edge-default: #94a3b8;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Header */
+    .masthead {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .masthead-main {
+      flex: 1 1 600px;
+      min-width: 0;
+    }
+
+    .mode-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .mode-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 3px 8px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--panel);
+      color: var(--accent);
+    }
+
+    .meta-chip {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--fg-muted);
+      padding: 3px 7px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--panel);
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 22px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      line-height: 1.25;
+    }
+
+    .thesis {
+      margin: 0;
+      color: var(--fg-muted);
+      font-size: 14px;
+      max-width: 82ch;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--panel);
+      color: var(--fg);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color 120ms ease, background 120ms ease;
+    }
+    .btn:hover { border-color: var(--border-strong); background: var(--card-hover); }
+    .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .btn[aria-pressed="true"], .btn.active {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.6; }
+
+    /* Stats strip */
+    .stats-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .stat-pill {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 8px;
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--panel);
+    }
+
+    .stat-value {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--fg);
+    }
+
+    .stat-label {
+      font-size: 12px;
+      color: var(--fg-muted);
+    }
+
+    /* Nav tabs */
+    .nav-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 18px 0 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tabs {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+    }
+
+    .tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border: none;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--fg-muted);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 550;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 120ms ease, border-color 120ms ease;
+    }
+    .tab:hover { color: var(--fg); }
+    .tab.active { color: var(--fg); border-bottom-color: var(--accent); }
+    .tab-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--fg-subtle);
+    }
+    .tab.active .tab-num { color: var(--accent); }
+
+    .kbd-hint {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--fg-subtle);
+      padding-bottom: 8px;
+    }
+
+    .view-section { display: none; }
+    .view-section.active { display: block; }
+
+    /* Status tokens */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .status-verified, .status-core { color: var(--ok); background: var(--ok-soft); border-color: rgba(63, 185, 80, 0.28); }
+    .status-boundary { color: var(--accent); background: var(--accent-soft); border-color: rgba(88, 166, 255, 0.3); }
+    .status-measure, .status-assumed { color: var(--warn); background: var(--warn-soft); border-color: rgba(210, 153, 34, 0.32); }
+    .status-defect, .status-risk { color: var(--risk); background: var(--risk-soft); border-color: rgba(248, 81, 73, 0.32); }
+    .status-unverified { color: var(--unverified); background: var(--unverified-soft); border: 1px dashed var(--unverified); }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .filter-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--fg-muted);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .legend-line {
+      width: 18px;
+      height: 0;
+      border-top: 2px solid var(--edge-default);
+    }
+    .legend-line.risk { border-top-color: var(--risk); }
+    .legend-line.dashed { border-top-style: dashed; border-top-color: var(--unverified); }
+
+    /* View 1: Topology + Inspector */
+    .topology-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 320px;
+      gap: 16px;
+      align-items: start;
+    }
+
+    .stage-wrap {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background-color: var(--panel);
+      background-image: radial-gradient(var(--bg-dot) 1px, transparent 1px);
+      background-size: 24px 24px;
+      overflow-x: auto;
+      padding: 16px;
+    }
+
+    .topology-stage {
+      position: relative;
+      min-width: 0;
+    }
+
+    .lanes-grid {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      gap: 48px;
+      align-items: start;
+    }
+
+    .edge-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 3;
+      overflow: visible;
+    }
+
+    .edge-path {
+      fill: none;
+      stroke: var(--edge-default);
+      stroke-width: 1.5;
+      transition: opacity 150ms ease, stroke-width 150ms ease;
+    }
+    .edge-path.risk { stroke: var(--risk); stroke-width: 1.8; }
+    .edge-path.unverified, .edge-path.async { stroke-dasharray: 5 4; }
+    .edge-path.dimmed { opacity: 0.14; }
+    .edge-path.highlighted { stroke-width: 2.2; opacity: 1; }
+    .edge-path.highlighted:not(.risk) { stroke: var(--accent); }
+
+    .edge-label-bg {
+      fill: var(--panel);
+      stroke: var(--border);
+      stroke-width: 1;
+      transition: opacity 150ms ease;
+    }
+    .edge-label-text {
+      fill: var(--fg-muted);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      text-anchor: middle;
+      dominant-baseline: central;
+      transition: opacity 150ms ease;
+    }
+    .edge-group.dimmed .edge-label-bg,
+    .edge-group.dimmed .edge-label-text { opacity: 0; }
+    .edge-group.highlighted .edge-label-text { fill: var(--fg); font-weight: 600; }
+    .edge-group.highlighted .edge-label-bg { stroke: var(--accent); }
+    .edge-group.risk.highlighted .edge-label-bg { stroke: var(--risk); }
+
+    .lane {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 12px;
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+      background: rgba(127, 138, 154, 0.03);
+    }
+
+    .lane-header {
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .lane-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--fg);
+    }
+
+    .lane-note {
+      font-size: 11.5px;
+      color: var(--fg-subtle);
+      margin-top: 2px;
+    }
+
+    .node-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: 100%;
+      text-align: left;
+      padding: 11px 12px;
+      border: 1px solid var(--border);
+      border-left-width: 3px;
+      border-radius: var(--radius-sm);
+      background: var(--card);
+      color: var(--fg);
+      cursor: pointer;
+      transition: border-color 120ms ease, background 120ms ease, opacity 150ms ease;
+    }
+    .node-card:hover { background: var(--card-hover); border-color: var(--border-strong); }
+    .node-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .node-card.status-border-verified, .node-card.status-border-core { border-left-color: var(--ok); }
+    .node-card.status-border-boundary { border-left-color: var(--accent); }
+    .node-card.status-border-measure, .node-card.status-border-assumed { border-left-color: var(--warn); }
+    .node-card.status-border-defect, .node-card.status-border-risk { border-left-color: var(--risk); }
+    .node-card.status-border-unverified { border-style: dashed; border-left-style: solid; border-left-color: var(--unverified); }
+    .node-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .node-card.dimmed { opacity: 0.28; }
+
+    .node-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px 6px;
+    }
+
+    .node-kind {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--fg-subtle);
+    }
+
+    .node-title {
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.3;
+      color: var(--fg);
+      overflow-wrap: break-word;
+    }
+
+    .node-summary {
+      font-size: 12px;
+      color: var(--fg-muted);
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+
+    /* Inspector */
+    .inspector {
+      position: sticky;
+      top: 16px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--panel);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .inspector-head {
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .inspector-title {
+      margin: 6px 0 4px;
+      font-size: 16px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+
+    .inspector-block-title {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--fg-subtle);
+      margin: 0 0 6px;
+    }
+
+    .inspector-text {
+      margin: 0;
+      font-size: 13px;
+      color: var(--fg-muted);
+    }
+
+    .chip-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .code-chip {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 3px 7px;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--fg);
+      overflow-wrap: break-word;
+      word-break: normal;
+      max-width: 100%;
+    }
+
+    .conn-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .conn-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--card);
+      color: var(--fg);
+      font-size: 12px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .conn-btn:hover { border-color: var(--accent); }
+    .conn-dir {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--fg-subtle);
+      flex-shrink: 0;
+    }
+
+    .mini-list {
+      margin: 0;
+      padding-left: 16px;
+      font-size: 12.5px;
+      color: var(--fg-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    /* View 2: Workflow Walkthrough */
+    .workflow-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .stepper-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .step-counter {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--fg-muted);
+      min-width: 68px;
+      text-align: center;
+    }
+
+    .workflow-rail {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 12px 14px;
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--panel);
+    }
+
+    .rail-node {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--card);
+      color: var(--fg-muted);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .rail-node.active {
+      border-color: var(--accent);
+      color: var(--fg);
+      background: var(--accent-soft);
+    }
+    .rail-node.risk { border-color: var(--risk); color: var(--risk); }
+    .rail-arrow {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--fg-subtle);
+      flex-shrink: 0;
+    }
+
+    .steps-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .step-card {
+      border: 1px solid var(--border);
+      border-left-width: 3px;
+      border-radius: var(--radius);
+      background: var(--panel);
+      padding: 14px 16px;
+      cursor: pointer;
+      transition: border-color 120ms ease, opacity 120ms ease;
+    }
+    .step-card:hover { border-color: var(--border-strong); }
+    .step-card.active { border-color: var(--accent); background: var(--card); }
+    .step-card.dimmed { opacity: 0.45; }
+    .step-card.status-border-defect, .step-card.status-border-risk { border-left-color: var(--risk); }
+    .step-card.status-border-measure, .step-card.status-border-assumed { border-left-color: var(--warn); }
+    .step-card.status-border-verified, .step-card.status-border-core { border-left-color: var(--ok); }
+    .step-card.status-border-unverified { border-left-color: var(--unverified); }
+
+    .step-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .step-hop {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .step-index {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 3px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--accent);
+    }
+
+    .step-route {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--fg);
+    }
+
+    .step-op {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--fg-muted);
+    }
+
+    .step-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 8px;
+    }
+
+    .step-pane {
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .step-pane.failure-risk {
+      border-color: rgba(248, 81, 73, 0.35);
+      background: var(--risk-soft);
+    }
+    .step-pane.failure-warn {
+      border-color: rgba(210, 153, 34, 0.35);
+      background: var(--warn-soft);
+    }
+
+    .step-pane-label {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--fg-subtle);
+      margin-bottom: 4px;
+    }
+    .step-pane.failure-risk .step-pane-label { color: var(--risk); }
+    .step-pane.failure-warn .step-pane-label { color: var(--warn); }
+
+    .step-pane-body {
+      font-size: 13px;
+      color: var(--fg);
+      margin: 0;
+    }
+
+    /* View 3: Decisions, Risks & Roadmap */
+    .ledger-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .panel-box {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--panel);
+      padding: 16px;
+    }
+
+    .panel-title {
+      margin: 0 0 12px;
+      font-size: 14px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .finding-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .finding-row {
+      border: 1px solid var(--border);
+      border-left-width: 3px;
+      border-radius: var(--radius-sm);
+      background: var(--card);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .finding-row.prio-p0 { border-left-color: var(--risk); }
+    .finding-row.prio-p1 { border-left-color: var(--warn); }
+    .finding-row.prio-p2 { border-left-color: var(--accent); }
+
+    .finding-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .finding-title-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .prio-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .prio-p0 .prio-tag { color: var(--risk); border-color: rgba(248, 81, 73, 0.4); }
+    .prio-p1 .prio-tag { color: var(--warn); border-color: rgba(210, 153, 34, 0.4); }
+    .prio-p2 .prio-tag { color: var(--accent); border-color: rgba(88, 166, 255, 0.4); }
+
+    .finding-title {
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+
+    .finding-meta {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 4px;
+      font-size: 12.5px;
+      color: var(--fg-muted);
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .three-col {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .ordered-list {
+      margin: 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--fg-muted);
+    }
+    .ordered-list strong { color: var(--fg); }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+
+    th, td {
+      text-align: left;
+      vertical-align: top;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--fg-subtle);
+      background: var(--bg);
+    }
+
+    tr.recommended td {
+      background: var(--ok-soft);
+    }
+
+    .trigger-card {
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--card);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .trigger-signal {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--warn);
+    }
+
+    .error-banner {
+      border: 1px solid var(--risk);
+      background: var(--risk-soft);
+      color: var(--fg);
+      padding: 16px;
+      border-radius: var(--radius);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      margin-top: 20px;
+    }
+
+    .empty-note {
+      font-size: 12.5px;
+      color: var(--fg-subtle);
+      margin: 0;
+    }
+
+    @media (max-width: 1240px) {
+      .topology-layout { grid-template-columns: 1fr; }
+      .inspector { position: static; }
+    }
+
+    @media (max-width: 960px) {
+      .app { padding: 14px 14px 36px; }
+      .step-grid, .finding-meta, .two-col, .three-col { grid-template-columns: 1fr; }
+      .kbd-hint { display: none; }
+    }
+
+    @media print {
+      :root, [data-theme="dark"] {
+        --bg: #ffffff;
+        --panel: #ffffff;
+        --card: #ffffff;
+        --border: #cbd5e1;
+        --border-strong: #94a3b8;
+        --fg: #0f172a;
+        --fg-muted: #334155;
+        --fg-subtle: #475569;
+        --accent: #0969da;
+        --ok: #1a7f37;
+        --warn: #9a6700;
+        --risk: #cf222e;
+        --edge-default: #64748b;
+      }
+      .header-actions, .nav-bar, .toolbar, .stepper-controls { display: none !important; }
+      .view-section { display: block !important; margin-bottom: 24px; page-break-inside: avoid; }
+      .topology-layout { grid-template-columns: 1fr; }
+      .stage-wrap { background-image: none; overflow: visible; }
+      .node-card, .step-card, .finding-row { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app" id="app-root"></div>
+
+  <script id="arch-data" type="application/json">
+  {
+    "mode": "review",
+    "meta": {
+      "title": "Sample Order & Fulfillment Architecture",
+      "thesis": "Template preview: replace this JSON payload with verified repository evidence or a greenfield blueprint.",
+      "scope": "Template sample snapshot",
+      "revision": "sample@0000000",
+      "date": "2026-12-24"
+    },
+    "stats": [
+      { "value": "4", "label": "Components" },
+      { "value": "1", "label": "Workflow traced" },
+      { "value": "1", "label": "Open defect" }
+    ],
+    "lanes": [
+      { "id": "ingress", "title": "Ingress & Auth", "boundaryNote": "Public HTTP boundary" },
+      { "id": "app", "title": "Application", "boundaryNote": "Trusted compute" },
+      { "id": "data", "title": "Durable State", "boundaryNote": "Persistence & queue" }
+    ],
+    "nodes": [
+      {
+        "id": "api",
+        "lane": "ingress",
+        "kind": "HTTP API",
+        "title": "Order Intake Route",
+        "status": "verified",
+        "statusLabel": "Verified in code",
+        "summary": "Authenticates callers, validates payloads, and writes orders.",
+        "boundary": "Enforces bearer token verification and tenant membership.",
+        "locations": ["src/routes/orders.ts:1"],
+        "notes": ["Uses parameterized queries and returns 202 Accepted."]
+      },
+      {
+        "id": "worker",
+        "lane": "app",
+        "kind": "WORKER",
+        "title": "Fulfillment Worker",
+        "status": "defect",
+        "statusLabel": "Defect",
+        "summary": "Consumes accepted orders and calls downstream carrier.",
+        "boundary": "At-least-once consumer without idempotency key on carrier call.",
+        "locations": ["src/workers/fulfillment.ts:1"],
+        "notes": ["Crash between carrier call and ack duplicates shipments."]
+      },
+      {
+        "id": "db",
+        "lane": "data",
+        "kind": "POSTGRES",
+        "title": "Orders Database",
+        "status": "verified",
+        "statusLabel": "Verified in code",
+        "summary": "Authoritative order and receipt ledger.",
+        "boundary": "Enforces unique order IDs and transactional writes.",
+        "locations": ["db/migrations/001_orders.sql:1"],
+        "notes": []
+      },
+      {
+        "id": "queue",
+        "lane": "data",
+        "kind": "BROKER",
+        "title": "Orders Queue",
+        "status": "unverified",
+        "statusLabel": "Insufficient evidence",
+        "summary": "Durable queue linking API intake to fulfillment worker.",
+        "boundary": "Dead-letter exchange and cluster quorum config absent from snapshot.",
+        "locations": ["ops/broker.yml:1"],
+        "notes": ["Verify durable DLQ binding and replication before launch."]
+      }
+    ],
+    "edges": [
+      { "from": "api", "to": "db", "label": "SQL TX", "status": "normal" },
+      { "from": "api", "to": "queue", "label": "Publish", "status": "async" },
+      { "from": "queue", "to": "worker", "label": "Deliver", "status": "risk" },
+      { "from": "worker", "to": "db", "label": "Mark Done", "status": "unverified" }
+    ],
+    "workflows": [
+      {
+        "id": "order-flow",
+        "title": "Order Submission to Fulfillment",
+        "summary": "Traces intake persistence, queue handoff, and carrier execution.",
+        "steps": [
+          {
+            "from": "api",
+            "to": "db",
+            "operation": "INSERT order",
+            "status": "verified",
+            "statusLabel": "Verified in code",
+            "location": "src/routes/orders.ts:1",
+            "normal": "Validates tenant membership and persists the order record with a stable operation ID.",
+            "failure": "Validation or auth failure rejects with 4xx before any state mutation."
+          },
+          {
+            "from": "queue",
+            "to": "worker",
+            "operation": "Consume & book carrier",
+            "status": "defect",
+            "statusLabel": "Defect",
+            "location": "src/workers/fulfillment.ts:1",
+            "normal": "Calls carrier API and acknowledges the queue message.",
+            "failure": "No idempotency key is passed; worker restart or failover before ack repeats the carrier booking."
+          }
+        ]
+      }
+    ],
+    "review": {
+      "findings": [
+        {
+          "priority": "P0",
+          "title": "Non-idempotent carrier call under at-least-once delivery",
+          "status": "defect",
+          "evidenceStatus": "Verified in code",
+          "location": "src/workers/fulfillment.ts:1",
+          "impact": "Redelivery after a post-call crash or broker failover creates duplicate shipments.",
+          "recommendation": "Pass the stable order operation ID as the carrier idempotency key and persist completion before ack."
+        }
+      ],
+      "keep": [
+        "Stable operation ID generated at order ingress (src/routes/orders.ts:1)."
+      ],
+      "nextSteps": [
+        "Add carrier idempotency key and persist completion before acknowledging queue messages.",
+        "Declare and verify the dead-letter exchange, binding, and durable DLQ."
+      ],
+      "outOfScope": [
+        "Frontend UI components and billing reports were not part of this sample snapshot."
+      ]
+    }
+  }
+  </script>
+
+  <script>
+  (() => {
+    const root = document.getElementById('app-root');
+    const dataEl = document.getElementById('arch-data');
+
+    function el(tag, attrs = {}, children = []) {
+      const node = document.createElement(tag);
+      for (const [key, val] of Object.entries(attrs)) {
+        if (val == null) continue;
+        if (key === 'class') node.className = val;
+        else if (key === 'text') node.textContent = val;
+        else if (key.startsWith('on') && typeof val === 'function') node.addEventListener(key.slice(2).toLowerCase(), val);
+        else node.setAttribute(key, String(val));
+      }
+      for (const child of Array.isArray(children) ? children : [children]) {
+        if (child == null) continue;
+        node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+      }
+      return node;
+    }
+
+    function svgIcon(paths) {
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 16 16');
+      svg.setAttribute('aria-hidden', 'true');
+      for (const d of paths) {
+        const p = document.createElementNS(ns, 'path');
+        p.setAttribute('d', d);
+        svg.appendChild(p);
+      }
+      return svg;
+    }
+
+    let data;
+    try {
+      data = JSON.parse(dataEl.textContent);
+    } catch (err) {
+      root.appendChild(el('div', { class: 'error-banner', text: 'Invalid #arch-data JSON payload: ' + err.message }));
+      return;
+    }
+
+    const mode = data.mode === 'design' ? 'design' : 'review';
+    const defaultUi = {
+      modeReview: 'REVIEW // ARCHITECTURE X-RAY',
+      modeDesign: 'DESIGN // SYSTEM BLUEPRINT',
+      tabTopology: 'Topology & Boundaries',
+      tabWorkflow: 'Workflow Walkthrough',
+      tabLedgerReview: 'Findings & Roadmap',
+      tabLedgerDesign: 'Options, Invariants & Scale',
+      themeDark: 'DARK',
+      themeLight: 'LIGHT',
+      printBtn: 'PRINT / PDF',
+      kbdHint: 'Keys: 1-3 views · ←/→ steps',
+      filterAll: 'All',
+      filterRisk: mode === 'design' ? 'Constraints' : 'Defects',
+      filterMeasure: mode === 'design' ? 'Assumed' : 'Measure',
+      filterUnverified: 'Unverified',
+      filterVerified: mode === 'design' ? 'Core' : 'Verified',
+      legendSolid: 'Verified / Primary',
+      legendRisk: 'Risk / Breakpoint',
+      legendDashed: 'Async / Unverified',
+      inspectorEmpty: 'Select a component on the schematic to inspect its boundary, evidence, and connections.',
+      lblBoundary: 'Boundary & Responsibility',
+      lblLocations: mode === 'design' ? 'Contracts & Invariants' : 'Code Evidence',
+      lblConnections: 'Connections',
+      lblNotes: 'Notes & Risks',
+      prevStep: 'Prev',
+      nextStep: 'Next',
+      showAllSteps: 'All Steps',
+      normalPath: 'Execution & State',
+      failurePath: 'Failure, Retry & Recovery',
+      secFindings: 'Prioritized Findings',
+      secKeep: 'Decisions Worth Keeping',
+      secNextSteps: 'Ordered Next Steps',
+      secOutOfScope: 'Out of Scope / Uninspected',
+      secInvariants: 'Core Invariants',
+      secAssumptions: 'Stated Assumptions',
+      secOptions: 'Architecture Options & Trade-Offs',
+      secBuildOrder: 'Implementation & Validation Order',
+      secTriggers: 'Evolution Triggers (When to Scale)',
+      colOption: 'Option',
+      colEffort: 'Delivery Effort',
+      colCost: 'Operational Cost',
+      colSecurity: 'Security & Consistency',
+      colFailure: 'Failure Modes',
+      colAdapt: 'Adaptability',
+      recommendedTag: 'RECOMMENDED',
+      lblImpact: 'Impact',
+      lblRecommendation: 'Recommendation',
+    };
+    const ui = Object.assign({}, defaultUi, data.ui || {});
+
+    const statusNorm = (s) => {
+      const v = String(s || '').toLowerCase();
+      if (['defect', 'risk', 'p0'].includes(v)) return 'defect';
+      if (['measure', 'assumed', 'warn'].includes(v)) return 'measure';
+      if (['unverified', 'unknown'].includes(v)) return 'unverified';
+      if (['boundary'].includes(v)) return 'boundary';
+      if (['core'].includes(v)) return 'core';
+      return 'verified';
+    };
+
+    const statusBadge = (status, label) => {
+      const norm = statusNorm(status);
+      return el('span', { class: `badge status-${norm}` }, [
+        el('span', { class: 'badge-dot' }),
+        label || norm,
+      ]);
+    };
+
+    // Theme persistence
+    const setTheme = (theme) => {
+      document.documentElement.setAttribute('data-theme', theme);
+      try { localStorage.setItem('devcore-arch-theme', theme); } catch {}
+    };
+    (() => {
+      let saved = null;
+      try { saved = localStorage.getItem('devcore-arch-theme'); } catch {}
+      if (saved === 'light' || saved === 'dark') setTheme(saved);
+      else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) setTheme('light');
+    })();
+
+    const nodes = Array.isArray(data.nodes) ? data.nodes : [];
+    const nodeById = new Map(nodes.map((n) => [n.id, n]));
+    const edges = Array.isArray(data.edges) ? data.edges : [];
+    const lanes = Array.isArray(data.lanes) ? data.lanes : [];
+    const workflows = Array.isArray(data.workflows) ? data.workflows : [];
+
+    const state = {
+      tab: 'topology',
+      nodeFilter: 'all',
+      selectedNodeId: (nodes.find((n) => statusNorm(n.status) === 'defect') || nodes[0] || {}).id || null,
+      workflowIndex: 0,
+      stepIndex: -1, // -1 = all steps visible
+      findingFilter: 'all',
+    };
+
+    // Header
+    const themeBtn = el('button', {
+      class: 'btn',
+      type: 'button',
+      onClick: () => {
+        const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+        setTheme(next);
+        themeBtn.lastChild.textContent = next === 'light' ? ui.themeDark : ui.themeLight;
+      },
+    }, [
+      svgIcon(['M8 2a6 6 0 1 0 6 6 4.5 4.5 0 0 1-6-6Z']),
+      document.documentElement.getAttribute('data-theme') === 'light' ? ui.themeDark : ui.themeLight,
+    ]);
+
+    const printBtn = el('button', {
+      class: 'btn',
+      type: 'button',
+      onClick: () => window.print(),
+    }, [
+      svgIcon(['M4 6V2h8v4', 'M4 11H2V6h12v5h-2', 'M4 9h8v5H4z']),
+      ui.printBtn,
+    ]);
+
+    const meta = data.meta || {};
+    const modeRow = el('div', { class: 'mode-row' }, [
+      el('span', { class: 'mode-tag', text: mode === 'design' ? ui.modeDesign : ui.modeReview }),
+      meta.scope ? el('span', { class: 'meta-chip', text: meta.scope }) : null,
+      meta.revision ? el('span', { class: 'meta-chip', text: meta.revision }) : null,
+      meta.date ? el('span', { class: 'meta-chip', text: meta.date }) : null,
+    ]);
+
+    const statsStrip = Array.isArray(data.stats) && data.stats.length
+      ? el('div', { class: 'stats-strip' }, data.stats.map((s) =>
+          el('div', { class: 'stat-pill' }, [
+            el('span', { class: 'stat-value', text: String(s.value ?? '') }),
+            el('span', { class: 'stat-label', text: String(s.label ?? '') }),
+          ])
+        ))
+      : null;
+
+    const masthead = el('header', { class: 'masthead' }, [
+      el('div', { class: 'masthead-main' }, [
+        modeRow,
+        el('h1', { text: meta.title || 'Architecture Report' }),
+        meta.thesis ? el('p', { class: 'thesis', text: meta.thesis }) : null,
+        statsStrip,
+      ]),
+      el('div', { class: 'header-actions' }, [themeBtn, printBtn]),
+    ]);
+
+    // Tabs
+    const tabDefs = [
+      { id: 'topology', num: '01', label: ui.tabTopology },
+      { id: 'workflow', num: '02', label: ui.tabWorkflow },
+      { id: 'ledger', num: '03', label: mode === 'design' ? ui.tabLedgerDesign : ui.tabLedgerReview },
+    ];
+    const tabButtons = new Map();
+    const viewContainers = new Map();
+
+    const setActiveTab = (tabId) => {
+      state.tab = tabId;
+      for (const [id, btn] of tabButtons) btn.classList.toggle('active', id === tabId);
+      for (const [id, sec] of viewContainers) sec.classList.toggle('active', id === tabId);
+      if (tabId === 'topology') requestAnimationFrame(drawEdges);
+    };
+
+    const navBar = el('nav', { class: 'nav-bar', 'aria-label': 'Report Views' }, [
+      el('div', { class: 'tabs', role: 'tablist' }, tabDefs.map((t) => {
+        const b = el('button', {
+          class: `tab ${t.id === state.tab ? 'active' : ''}`,
+          type: 'button',
+          role: 'tab',
+          onClick: () => setActiveTab(t.id),
+        }, [
+          el('span', { class: 'tab-num', text: t.num }),
+          t.label,
+        ]);
+        tabButtons.set(t.id, b);
+        return b;
+      })),
+      el('div', { class: 'kbd-hint', text: ui.kbdHint }),
+    ]);
+
+    // === VIEW 1: TOPOLOGY ===
+    const topologySection = el('section', { class: 'view-section active', id: 'view-topology' });
+    viewContainers.set('topology', topologySection);
+
+    const filterDefs = [
+      { id: 'all', label: ui.filterAll },
+      { id: 'defect', label: ui.filterRisk },
+      { id: 'measure', label: ui.filterMeasure },
+      { id: 'unverified', label: ui.filterUnverified },
+      { id: 'verified', label: ui.filterVerified },
+    ];
+    const filterButtons = new Map();
+    const filterGroup = el('div', { class: 'filter-group' }, filterDefs.map((f) => {
+      const b = el('button', {
+        class: `btn ${f.id === state.nodeFilter ? 'active' : ''}`,
+        type: 'button',
+        onClick: () => {
+          state.nodeFilter = f.id;
+          for (const [id, btn] of filterButtons) btn.classList.toggle('active', id === f.id);
+          updateTopologyHighlights();
+        },
+      }, f.label);
+      filterButtons.set(f.id, b);
+      return b;
+    }));
+
+    const legend = el('div', { class: 'legend' }, [
+      el('span', { class: 'legend-item' }, [el('span', { class: 'legend-line' }), ui.legendSolid]),
+      el('span', { class: 'legend-item' }, [el('span', { class: 'legend-line risk' }), ui.legendRisk]),
+      el('span', { class: 'legend-item' }, [el('span', { class: 'legend-line dashed' }), ui.legendDashed]),
+    ]);
+
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const edgeSvg = document.createElementNS(svgNS, 'svg');
+    edgeSvg.setAttribute('class', 'edge-layer');
+    edgeSvg.setAttribute('aria-hidden', 'true');
+
+    const lanesGrid = el('div', { class: 'lanes-grid' });
+    lanesGrid.style.gridTemplateColumns = `repeat(${Math.max(lanes.length, 1)}, minmax(150px, 1fr))`;
+
+    const nodeCardMap = new Map();
+    for (const lane of lanes) {
+      const laneNodes = nodes.filter((n) => n.lane === lane.id);
+      const laneEl = el('div', { class: 'lane' }, [
+        el('div', { class: 'lane-header' }, [
+          el('div', { class: 'lane-title', text: lane.title || lane.id }),
+          lane.boundaryNote ? el('div', { class: 'lane-note', text: lane.boundaryNote }) : null,
+        ]),
+        ...laneNodes.map((n) => {
+          const norm = statusNorm(n.status);
+          const card = el('button', {
+            type: 'button',
+            class: `node-card status-border-${norm}`,
+            'data-node-id': n.id,
+            onClick: () => {
+              state.selectedNodeId = n.id;
+              renderInspector();
+              updateTopologyHighlights();
+            },
+          }, [
+            el('div', { class: 'node-top' }, [
+              el('span', { class: 'node-kind', text: n.kind || 'COMPONENT' }),
+              statusBadge(n.status, n.statusLabel),
+            ]),
+            el('div', { class: 'node-title', text: n.title || n.id }),
+            n.summary ? el('div', { class: 'node-summary', text: n.summary }) : null,
+          ]);
+          nodeCardMap.set(n.id, card);
+          return card;
+        }),
+      ]);
+      lanesGrid.appendChild(laneEl);
+    }
+
+    const topologyStage = el('div', { class: 'topology-stage' }, [edgeSvg, lanesGrid]);
+    const inspector = el('aside', { class: 'inspector', 'aria-label': 'Component Inspector' });
+
+    topologySection.appendChild(el('div', { class: 'toolbar' }, [filterGroup, legend]));
+    topologySection.appendChild(el('div', { class: 'topology-layout' }, [
+      el('div', { class: 'stage-wrap' }, [topologyStage]),
+      inspector,
+    ]));
+
+    function renderInspector() {
+      inspector.textContent = '';
+      const node = nodeById.get(state.selectedNodeId);
+      if (!node) {
+        inspector.appendChild(el('p', { class: 'empty-note', text: ui.inspectorEmpty }));
+        return;
+      }
+
+      inspector.appendChild(el('div', { class: 'inspector-head' }, [
+        el('div', { class: 'node-top' }, [
+          el('span', { class: 'node-kind', text: node.kind || 'COMPONENT' }),
+          statusBadge(node.status, node.statusLabel),
+        ]),
+        el('h2', { class: 'inspector-title', text: node.title || node.id }),
+        node.summary ? el('p', { class: 'inspector-text', text: node.summary }) : null,
+      ]));
+
+      if (node.boundary) {
+        inspector.appendChild(el('div', {}, [
+          el('h3', { class: 'inspector-block-title', text: ui.lblBoundary }),
+          el('p', { class: 'inspector-text', text: node.boundary }),
+        ]));
+      }
+
+      const locs = Array.isArray(node.locations) ? node.locations : (Array.isArray(node.contracts) ? node.contracts : []);
+      if (locs.length) {
+        inspector.appendChild(el('div', {}, [
+          el('h3', { class: 'inspector-block-title', text: ui.lblLocations }),
+          el('div', { class: 'chip-list' }, locs.map((loc) => el('span', { class: 'code-chip', text: loc }))),
+        ]));
+      }
+
+      const inbound = edges.filter((e) => e.to === node.id);
+      const outbound = edges.filter((e) => e.from === node.id);
+      if (inbound.length || outbound.length) {
+        const list = el('div', { class: 'conn-list' });
+        for (const e of inbound) {
+          const src = nodeById.get(e.from);
+          list.appendChild(el('button', {
+            type: 'button',
+            class: 'conn-btn',
+            onClick: () => {
+              state.selectedNodeId = e.from;
+              renderInspector();
+              updateTopologyHighlights();
+            },
+          }, [
+            el('span', { text: `${src ? src.title : e.from}${e.label ? ' · ' + e.label : ''}` }),
+            el('span', { class: 'conn-dir', text: 'IN ←' }),
+          ]));
+        }
+        for (const e of outbound) {
+          const dst = nodeById.get(e.to);
+          list.appendChild(el('button', {
+            type: 'button',
+            class: 'conn-btn',
+            onClick: () => {
+              state.selectedNodeId = e.to;
+              renderInspector();
+              updateTopologyHighlights();
+            },
+          }, [
+            el('span', { text: `${dst ? dst.title : e.to}${e.label ? ' · ' + e.label : ''}` }),
+            el('span', { class: 'conn-dir', text: 'OUT →' }),
+          ]));
+        }
+        inspector.appendChild(el('div', {}, [
+          el('h3', { class: 'inspector-block-title', text: ui.lblConnections }),
+          list,
+        ]));
+      }
+
+      const notes = Array.isArray(node.notes) ? node.notes : [];
+      if (notes.length) {
+        inspector.appendChild(el('div', {}, [
+          el('h3', { class: 'inspector-block-title', text: ui.lblNotes }),
+          el('ul', { class: 'mini-list' }, notes.map((txt) => el('li', { text: txt }))),
+        ]));
+      }
+    }
+
+    const edgeGroupRefs = [];
+
+    function drawEdges() {
+      const stageRect = topologyStage.getBoundingClientRect();
+      if (stageRect.width === 0 || stageRect.height === 0) return;
+
+      edgeSvg.setAttribute('width', String(Math.ceil(stageRect.width)));
+      edgeSvg.setAttribute('height', String(Math.ceil(stageRect.height)));
+      edgeSvg.setAttribute('viewBox', `0 0 ${Math.ceil(stageRect.width)} ${Math.ceil(stageRect.height)}`);
+      edgeSvg.textContent = '';
+      edgeGroupRefs.length = 0;
+
+      const defs = document.createElementNS(svgNS, 'defs');
+      const addMarker = (id, color) => {
+        const m = document.createElementNS(svgNS, 'marker');
+        m.setAttribute('id', id);
+        m.setAttribute('viewBox', '0 0 10 10');
+        m.setAttribute('refX', '8.5');
+        m.setAttribute('refY', '5');
+        m.setAttribute('markerWidth', '6');
+        m.setAttribute('markerHeight', '6');
+        m.setAttribute('orient', 'auto-start-reverse');
+        const p = document.createElementNS(svgNS, 'path');
+        p.setAttribute('d', 'M 1 1.5 L 8.5 5 L 1 8.5 z');
+        p.setAttribute('fill', color);
+        m.appendChild(p);
+        defs.appendChild(m);
+      };
+      const cs = getComputedStyle(document.documentElement);
+      addMarker('arrow-default', cs.getPropertyValue('--edge-default').trim() || '#4b586e');
+      addMarker('arrow-accent', cs.getPropertyValue('--accent').trim() || '#58a6ff');
+      addMarker('arrow-risk', cs.getPropertyValue('--risk').trim() || '#f85149');
+      edgeSvg.appendChild(defs);
+
+      const pairCounts = new Map();
+      for (const e of edges) {
+        const key = [e.from, e.to].sort().join('::');
+        pairCounts.set(key, (pairCounts.get(key) || 0) + 1);
+      }
+      const pairSeen = new Map();
+
+      for (const e of edges) {
+        const fromEl = nodeCardMap.get(e.from);
+        const toEl = nodeCardMap.get(e.to);
+        if (!fromEl || !toEl) continue;
+
+        const r1 = fromEl.getBoundingClientRect();
+        const r2 = toEl.getBoundingClientRect();
+        const a = {
+          left: r1.left - stageRect.left,
+          right: r1.right - stageRect.left,
+          top: r1.top - stageRect.top,
+          bottom: r1.bottom - stageRect.top,
+          cx: r1.left - stageRect.left + r1.width / 2,
+          cy: r1.top - stageRect.top + r1.height / 2,
+        };
+        const b = {
+          left: r2.left - stageRect.left,
+          right: r2.right - stageRect.left,
+          top: r2.top - stageRect.top,
+          bottom: r2.bottom - stageRect.top,
+          cx: r2.left - stageRect.left + r2.width / 2,
+          cy: r2.top - stageRect.top + r2.height / 2,
+        };
+
+        const pairKey = [e.from, e.to].sort().join('::');
+        const idx = pairSeen.get(pairKey) || 0;
+        pairSeen.set(pairKey, idx + 1);
+        const total = pairCounts.get(pairKey) || 1;
+        const offset = (idx - (total - 1) / 2) * 16;
+
+        let d, lx, ly;
+        const sameColumn = Math.abs(a.cx - b.cx) < 40;
+        if (sameColumn) {
+          const goingDown = b.cy >= a.cy;
+          const x1 = a.cx + offset;
+          const y1 = goingDown ? a.bottom : a.top;
+          const x2 = b.cx + offset;
+          const y2 = goingDown ? b.top : b.bottom;
+          const bend = (goingDown ? 1 : -1) * Math.max(18, Math.abs(y2 - y1) * 0.4);
+          d = `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`;
+          lx = (x1 + x2) / 2;
+          ly = (y1 + y2) / 2;
+        } else {
+          const leftToRight = b.cx >= a.cx;
+          const x1 = leftToRight ? a.right : a.left;
+          const y1 = a.cy + offset;
+          const x2 = leftToRight ? b.left : b.right;
+          const y2 = b.cy + offset;
+          const dx = Math.max(32, Math.abs(x2 - x1) * 0.45);
+          const c1x = leftToRight ? x1 + dx : x1 - dx;
+          const c2x = leftToRight ? x2 - dx : x2 + dx;
+          d = `M ${x1} ${y1} C ${c1x} ${y1}, ${c2x} ${y2}, ${x2} ${y2}`;
+          lx = (x1 + x2) / 2;
+          ly = (y1 + y2) / 2;
+        }
+
+        const edgeStatus = String(e.status || 'normal').toLowerCase();
+        const isRisk = edgeStatus === 'risk' || edgeStatus === 'defect';
+        const g = document.createElementNS(svgNS, 'g');
+        g.setAttribute('class', `edge-group ${edgeStatus}`);
+
+        const path = document.createElementNS(svgNS, 'path');
+        path.setAttribute('d', d);
+        path.setAttribute('class', `edge-path ${edgeStatus}`);
+        path.setAttribute('marker-end', isRisk ? 'url(#arrow-risk)' : 'url(#arrow-default)');
+        g.appendChild(path);
+
+        if (e.label) {
+          const shortLabel = e.label.length > 22 ? e.label.slice(0, 21) + '…' : e.label;
+          const textLen = Math.max(36, shortLabel.length * 6.2 + 12);
+          const bg = document.createElementNS(svgNS, 'rect');
+          bg.setAttribute('class', 'edge-label-bg');
+          bg.setAttribute('x', String(lx - textLen / 2));
+          bg.setAttribute('y', String(ly - 9));
+          bg.setAttribute('width', String(textLen));
+          bg.setAttribute('height', '18');
+          bg.setAttribute('rx', '3');
+          g.appendChild(bg);
+
+          const txt = document.createElementNS(svgNS, 'text');
+          txt.setAttribute('class', 'edge-label-text');
+          txt.setAttribute('x', String(lx));
+          txt.setAttribute('y', String(ly));
+          txt.textContent = shortLabel;
+          g.appendChild(txt);
+        }
+
+        edgeSvg.appendChild(g);
+        edgeGroupRefs.push({ edge: e, group: g, path, isRisk });
+      }
+      updateTopologyHighlights();
+    }
+
+    function updateTopologyHighlights() {
+      const sel = state.selectedNodeId;
+      const connected = new Set();
+      if (sel) {
+        connected.add(sel);
+        for (const e of edges) {
+          if (e.from === sel) connected.add(e.to);
+          if (e.to === sel) connected.add(e.from);
+        }
+      }
+
+      for (const [id, card] of nodeCardMap) {
+        const node = nodeById.get(id);
+        const norm = statusNorm(node.status);
+        const matchesFilter = state.nodeFilter === 'all'
+          || (state.nodeFilter === 'verified' && (norm === 'verified' || norm === 'core' || norm === 'boundary'))
+          || (state.nodeFilter === 'defect' && (norm === 'defect' || norm === 'risk'))
+          || (state.nodeFilter === 'measure' && (norm === 'measure' || norm === 'assumed'))
+          || (state.nodeFilter === 'unverified' && norm === 'unverified');
+
+        card.classList.toggle('selected', id === sel);
+        const dimByFilter = !matchesFilter;
+        const dimBySelection = state.nodeFilter === 'all' && sel && !connected.has(id);
+        card.classList.toggle('dimmed', Boolean(dimByFilter || dimBySelection));
+      }
+
+      for (const ref of edgeGroupRefs) {
+        const active = sel && (ref.edge.from === sel || ref.edge.to === sel);
+        ref.group.classList.toggle('highlighted', Boolean(active));
+        ref.group.classList.toggle('dimmed', Boolean(sel && !active));
+        ref.path.classList.toggle('highlighted', Boolean(active));
+        ref.path.classList.toggle('dimmed', Boolean(sel && !active));
+        if (active) {
+          ref.path.setAttribute('marker-end', ref.isRisk ? 'url(#arrow-risk)' : 'url(#arrow-accent)');
+        } else {
+          ref.path.setAttribute('marker-end', ref.isRisk ? 'url(#arrow-risk)' : 'url(#arrow-default)');
+        }
+      }
+    }
+
+    // === VIEW 2: WORKFLOW WALKTHROUGH ===
+    const workflowSection = el('section', { class: 'view-section', id: 'view-workflow' });
+    viewContainers.set('workflow', workflowSection);
+
+    function renderWorkflows() {
+      workflowSection.textContent = '';
+      if (!workflows.length) {
+        workflowSection.appendChild(el('p', { class: 'empty-note', text: 'No workflow trace provided.' }));
+        return;
+      }
+
+      const wf = workflows[state.workflowIndex] || workflows[0];
+      const steps = Array.isArray(wf.steps) ? wf.steps : [];
+
+      const wfSelect = el('div', { class: 'filter-group' }, workflows.map((item, idx) =>
+        el('button', {
+          type: 'button',
+          class: `btn ${idx === state.workflowIndex ? 'active' : ''}`,
+          onClick: () => {
+            state.workflowIndex = idx;
+            state.stepIndex = -1;
+            renderWorkflows();
+          },
+        }, item.title || `Workflow ${idx + 1}`)
+      ));
+
+      const prevBtn = el('button', {
+        type: 'button',
+        class: 'btn',
+        disabled: state.stepIndex <= 0 ? 'disabled' : null,
+        onClick: () => {
+          state.stepIndex = Math.max(0, state.stepIndex - 1);
+          renderWorkflows();
+        },
+      }, ui.prevStep);
+
+      const nextBtn = el('button', {
+        type: 'button',
+        class: 'btn',
+        disabled: steps.length === 0 || state.stepIndex >= steps.length - 1 ? 'disabled' : null,
+        onClick: () => {
+          state.stepIndex = state.stepIndex < 0 ? 0 : Math.min(steps.length - 1, state.stepIndex + 1);
+          renderWorkflows();
+        },
+      }, ui.nextStep);
+
+      const allBtn = el('button', {
+        type: 'button',
+        class: `btn ${state.stepIndex < 0 ? 'active' : ''}`,
+        onClick: () => {
+          state.stepIndex = -1;
+          renderWorkflows();
+        },
+      }, ui.showAllSteps);
+
+      const counterText = state.stepIndex < 0
+        ? `${steps.length} steps`
+        : `${String(state.stepIndex + 1).padStart(2, '0')} / ${String(steps.length).padStart(2, '0')}`;
+
+      workflowSection.appendChild(el('div', { class: 'workflow-bar' }, [
+        wfSelect,
+        el('div', { class: 'stepper-controls' }, [
+          allBtn,
+          prevBtn,
+          el('span', { class: 'step-counter', text: counterText }),
+          nextBtn,
+        ]),
+      ]));
+
+      if (wf.summary) {
+        workflowSection.appendChild(el('p', { class: 'thesis', style: 'margin-bottom: 12px;', text: wf.summary }));
+      }
+
+      // Rail
+      const rail = el('div', { class: 'workflow-rail' });
+      steps.forEach((step, idx) => {
+        const fromTitle = (nodeById.get(step.from) || {}).title || step.from;
+        const toTitle = (nodeById.get(step.to) || {}).title || step.to;
+        const isRisk = statusNorm(step.status) === 'defect';
+        const isActive = state.stepIndex === idx;
+        if (idx > 0) rail.appendChild(el('span', { class: 'rail-arrow', text: '→' }));
+        rail.appendChild(el('button', {
+          type: 'button',
+          class: `rail-node ${isActive ? 'active' : ''} ${isRisk ? 'risk' : ''}`,
+          onClick: () => {
+            state.stepIndex = idx;
+            renderWorkflows();
+          },
+        }, `${String(idx + 1).padStart(2, '0')} ${fromTitle} → ${toTitle}`));
+      });
+      workflowSection.appendChild(rail);
+
+      // Step cards
+      const stack = el('div', { class: 'steps-stack' });
+      steps.forEach((step, idx) => {
+        const norm = statusNorm(step.status);
+        const fromTitle = (nodeById.get(step.from) || {}).title || step.from;
+        const toTitle = (nodeById.get(step.to) || {}).title || step.to;
+        const isActive = state.stepIndex === idx;
+        const isDimmed = state.stepIndex >= 0 && state.stepIndex !== idx;
+        const failClass = norm === 'defect' ? 'failure-risk' : (norm === 'measure' ? 'failure-warn' : '');
+
+        stack.appendChild(el('article', {
+          class: `step-card status-border-${norm} ${isActive ? 'active' : ''} ${isDimmed ? 'dimmed' : ''}`,
+          onClick: () => {
+            state.stepIndex = state.stepIndex === idx ? -1 : idx;
+            renderWorkflows();
+          },
+        }, [
+          el('div', { class: 'step-head' }, [
+            el('div', { class: 'step-hop' }, [
+              el('span', { class: 'step-index', text: String(idx + 1).padStart(2, '0') }),
+              el('span', { class: 'step-route', text: `${fromTitle} → ${toTitle}` }),
+              step.operation ? el('span', { class: 'step-op', text: `// ${step.operation}` }) : null,
+            ]),
+            el('div', { class: 'chip-list' }, [
+              step.location ? el('span', { class: 'code-chip', text: step.location }) : null,
+              statusBadge(step.status, step.statusLabel),
+            ]),
+          ]),
+          el('div', { class: 'step-grid' }, [
+            el('div', { class: 'step-pane' }, [
+              el('div', { class: 'step-pane-label', text: ui.normalPath }),
+              el('p', { class: 'step-pane-body', text: step.normal || '' }),
+            ]),
+            el('div', { class: `step-pane ${failClass}` }, [
+              el('div', { class: 'step-pane-label', text: ui.failurePath }),
+              el('p', { class: 'step-pane-body', text: step.failure || '' }),
+            ]),
+          ]),
+        ]));
+      });
+      workflowSection.appendChild(stack);
+      if (state.stepIndex >= 0) {
+        const activeCard = stack.children[state.stepIndex];
+        if (activeCard && typeof activeCard.scrollIntoView === 'function') {
+          activeCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }
+    }
+
+    // === VIEW 3: DECISIONS, RISKS & ROADMAP ===
+    const ledgerSection = el('section', { class: 'view-section', id: 'view-ledger' });
+    viewContainers.set('ledger', ledgerSection);
+
+    function renderLedger() {
+      ledgerSection.textContent = '';
+      const stack = el('div', { class: 'ledger-stack' });
+
+      if (mode === 'review') {
+        const rev = data.review || {};
+        const findings = Array.isArray(rev.findings) ? rev.findings : [];
+
+        const fFilters = [
+          { id: 'all', label: ui.filterAll },
+          { id: 'defect', label: ui.filterRisk },
+          { id: 'measure', label: ui.filterMeasure },
+          { id: 'unverified', label: ui.filterUnverified },
+        ];
+        const fBar = el('div', { class: 'filter-group' }, fFilters.map((f) =>
+          el('button', {
+            type: 'button',
+            class: `btn ${state.findingFilter === f.id ? 'active' : ''}`,
+            onClick: () => {
+              state.findingFilter = f.id;
+              renderLedger();
+            },
+          }, f.label)
+        ));
+
+        const visibleFindings = findings.filter((f) =>
+          state.findingFilter === 'all' || statusNorm(f.status) === state.findingFilter
+        );
+
+        const findingsBox = el('div', { class: 'panel-box' }, [
+          el('div', { class: 'panel-title' }, [el('span', { text: ui.secFindings }), fBar]),
+          visibleFindings.length
+            ? el('div', { class: 'finding-list' }, visibleFindings.map((f) => {
+                const prio = String(f.priority || 'P1').toLowerCase();
+                return el('article', { class: `finding-row prio-${prio}` }, [
+                  el('div', { class: 'finding-head' }, [
+                    el('div', { class: 'finding-title-wrap' }, [
+                      el('span', { class: 'prio-tag', text: String(f.priority || 'P1').toUpperCase() }),
+                      el('span', { class: 'finding-title', text: f.title || '' }),
+                    ]),
+                    el('div', { class: 'chip-list' }, [
+                      f.location ? el('span', { class: 'code-chip', text: f.location }) : null,
+                      statusBadge(f.status, f.evidenceStatus),
+                    ]),
+                  ]),
+                  el('div', { class: 'finding-meta' }, [
+                    el('div', {}, [el('strong', { text: `${ui.lblImpact}: ` }), f.impact || '']),
+                    el('div', {}, [el('strong', { text: `${ui.lblRecommendation}: ` }), f.recommendation || '']),
+                  ]),
+                ]);
+              }))
+            : el('p', { class: 'empty-note', text: 'No findings match the active filter.' }),
+        ]);
+        stack.appendChild(findingsBox);
+
+        const bottomGrid = el('div', { class: 'three-col' }, [
+          el('div', { class: 'panel-box' }, [
+            el('h2', { class: 'panel-title', text: ui.secKeep }),
+            Array.isArray(rev.keep) && rev.keep.length
+              ? el('ul', { class: 'ordered-list' }, rev.keep.map((k) => el('li', { text: k })))
+              : el('p', { class: 'empty-note', text: '—' }),
+          ]),
+          el('div', { class: 'panel-box' }, [
+            el('h2', { class: 'panel-title', text: ui.secNextSteps }),
+            Array.isArray(rev.nextSteps) && rev.nextSteps.length
+              ? el('ol', { class: 'ordered-list' }, rev.nextSteps.map((s) => el('li', { text: s })))
+              : el('p', { class: 'empty-note', text: '—' }),
+          ]),
+          el('div', { class: 'panel-box' }, [
+            el('h2', { class: 'panel-title', text: ui.secOutOfScope }),
+            Array.isArray(rev.outOfScope) && rev.outOfScope.length
+              ? el('ul', { class: 'ordered-list' }, rev.outOfScope.map((o) => el('li', { text: o })))
+              : el('p', { class: 'empty-note', text: '—' }),
+          ]),
+        ]);
+        stack.appendChild(bottomGrid);
+      } else {
+        const des = data.design || {};
+        const topGrid = el('div', { class: 'two-col' }, [
+          el('div', { class: 'panel-box' }, [
+            el('h2', { class: 'panel-title', text: ui.secInvariants }),
+            Array.isArray(des.invariants) && des.invariants.length
+              ? el('ul', { class: 'ordered-list' }, des.invariants.map((item) => el('li', { text: item })))
+              : el('p', { class: 'empty-note', text: '—' }),
+          ]),
+          el('div', { class: 'panel-box' }, [
+            el('h2', { class: 'panel-title', text: ui.secAssumptions }),
+            Array.isArray(des.assumptions) && des.assumptions.length
+              ? el('ul', { class: 'ordered-list' }, des.assumptions.map((item) => el('li', { text: item })))
+              : el('p', { class: 'empty-note', text: '—' }),
+          ]),
+        ]);
+        stack.appendChild(topGrid);
+
+        if (Array.isArray(des.options) && des.options.length) {
+          const tbl = el('table', {}, [
+            el('thead', {}, [
+              el('tr', {}, [
+                el('th', { text: ui.colOption }),
+                el('th', { text: ui.colEffort }),
+                el('th', { text: ui.colCost }),
+                el('th', { text: ui.colSecurity }),
+                el('th', { text: ui.colFailure }),
+                el('th', { text: ui.colAdapt }),
+              ]),
+            ]),
+            el('tbody', {}, des.options.map((opt) =>
+              el('tr', { class: opt.recommended ? 'recommended' : '' }, [
+                el('td', {}, [
+                  el('strong', { text: opt.name || '' }),
+                  opt.recommended ? el('div', { style: 'margin-top:4px;' }, [statusBadge('core', ui.recommendedTag)]) : null,
+                ]),
+                el('td', { text: opt.effort || '' }),
+                el('td', { text: opt.cost || '' }),
+                el('td', { text: opt.securityConsistency || '' }),
+                el('td', { text: opt.failureModes || '' }),
+                el('td', { text: opt.adaptability || '' }),
+              ])
+            )),
+          ]);
+          stack.appendChild(el('div', { class: 'panel-box' }, [
+            el('h2', { class: 'panel-title', text: ui.secOptions }),
+            el('div', { class: 'table-wrap' }, [tbl]),
+          ]));
+        }
+
+        const bottomGrid = el('div', { class: 'two-col' }, [
+          el('div', { class: 'panel-box' }, [
+            el('h2', { class: 'panel-title', text: ui.secBuildOrder }),
+            Array.isArray(des.validationSteps) && des.validationSteps.length
+              ? el('ol', { class: 'ordered-list' }, des.validationSteps.map((s) => el('li', { text: s })))
+              : el('p', { class: 'empty-note', text: '—' }),
+          ]),
+          el('div', { class: 'panel-box' }, [
+            el('h2', { class: 'panel-title', text: ui.secTriggers }),
+            Array.isArray(des.triggers) && des.triggers.length
+              ? el('div', { class: 'finding-list' }, des.triggers.map((t) =>
+                  el('div', { class: 'trigger-card' }, [
+                    el('span', { class: 'trigger-signal', text: t.signal || '' }),
+                    el('span', { class: 'inspector-text', text: t.action || '' }),
+                  ])
+                ))
+              : el('p', { class: 'empty-note', text: '—' }),
+          ]),
+        ]);
+        stack.appendChild(bottomGrid);
+      }
+
+      ledgerSection.appendChild(stack);
+    }
+
+    root.appendChild(masthead);
+    root.appendChild(navBar);
+    root.appendChild(topologySection);
+    root.appendChild(workflowSection);
+    root.appendChild(ledgerSection);
+
+    renderInspector();
+    renderWorkflows();
+    renderLedger();
+
+    // Redraw SVG connectors reliably across layout/resize/font shifts
+    const scheduleDraw = () => requestAnimationFrame(() => drawEdges());
+    scheduleDraw();
+    window.addEventListener('resize', scheduleDraw);
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(scheduleDraw).observe(topologyStage);
+    }
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(scheduleDraw);
+    }
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown', (e) => {
+      if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+      if (e.key === '1') setActiveTab('topology');
+      else if (e.key === '2') setActiveTab('workflow');
+      else if (e.key === '3') setActiveTab('ledger');
+      else if (state.tab === 'workflow' && workflows.length) {
+        const steps = workflows[state.workflowIndex].steps || [];
+        if (!steps.length) return;
+        if (e.key === 'ArrowRight') {
+          state.stepIndex = state.stepIndex < 0 ? 0 : Math.min(steps.length - 1, state.stepIndex + 1);
+          renderWorkflows();
+        } else if (e.key === 'ArrowLeft') {
+          state.stepIndex = Math.max(0, state.stepIndex - 1);
+          renderWorkflows();
+        }
+      }
+    });
+  })();
+  </script>
+</body>
+</html>
