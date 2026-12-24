@@ -1,6 +1,6 @@
 ---
 name: devcore-architecture
-description: Review an existing software project's architecture with repository evidence, or compare architectures for a new application. Use for architecture reviews, technology choices, and deciding whether a system needs more infrastructure.
+description: Review an existing software project's architecture with repository evidence, or compare architectures for a new application. Use for architecture reviews, technology choices, migration/handoff planning, and deciding whether a system needs more infrastructure. Do not use for routine bug fixes, isolated code edits, style-only reviews, or standalone penetration testing.
 license: MIT
 ---
 

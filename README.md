@@ -17,13 +17,17 @@ For user-wide Codex discovery, install the same folder under `~/.agents/skills/`
 
 - `/devcore-architecture Review this repo's architecture without changing files.`
 
+**Claude Code:** Copy the [skill folder](skills/devcore-architecture/) into `.claude/skills/devcore-architecture/` (project) or `~/.claude/skills/devcore-architecture/` (user-wide), keeping `SKILL.md` and `references/` together, and invoke `/devcore-architecture`.
+
+**Cursor and other Agent Skills-compatible tools:** Copy the same folder into `.cursor/skills/devcore-architecture/` or `.agents/skills/devcore-architecture/` (or user-wide `~/.cursor/skills/` / `~/.agents/skills/`), keeping `SKILL.md` and `references/` together.
+
 The skill itself requires no separate app, API key, MCP server, or runtime dependencies. It uses the host agent's permitted repository access. It does not deploy, benchmark, or modify projects by default.
 
 Documentation lookup is local-first. For a material claim that needs an online source, the skill asks for permission unless already given for the task. Context7 is optional; permitted web access to official sources is the fallback. See the [documentation lookup guide](skills/devcore-architecture/references/documentation-lookup.md).
 
 ## Example prompts
 
-Use the examples below with `$devcore-architecture` in Codex or `/devcore-architecture` in Antigravity. You can ask in your own language.
+Use the examples below with `$devcore-architecture` in Codex or `/devcore-architecture` in Antigravity, Claude Code, and compatible tools. You can ask in your own language.
 
 - **Review an existing project:** "Trace how an order is created. Show where payment and inventory updates happen, cite the relevant files and lines, and don't change any code."
 - **Design a new project:** "We're a team of two building an appointment app. Compare options and recommend an easy-to-maintain architecture that prevents double bookings."
