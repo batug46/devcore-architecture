@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, extname, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const skillDir = resolve(root, 'skills/devcore-architecture');
@@ -91,11 +91,58 @@ function checkHtmlTemplate() {
   }
   try {
     const parsed = JSON.parse(dataMatch[1]);
-    for (const key of ['mode', 'meta', 'lanes', 'nodes', 'edges', 'workflows']) {
+    for (const key of ['mode', 'meta', 'workflows']) {
       if (!(key in parsed)) fail(templatePath, `sample #arch-data missing required key: ${key}`);
+    }
+    if (Array.isArray(parsed.maps) && parsed.maps.length > 0) {
+      const mapIds = new Set(parsed.maps.map((m) => m.id));
+      for (const m of parsed.maps) {
+        for (const k of ['id', 'title', 'lanes', 'nodes', 'edges']) {
+          if (!m[k] || (Array.isArray(m[k]) && m[k].length === 0)) {
+            fail(templatePath, `sample #arch-data map "${m.id || '?'}" missing non-empty ${k}`);
+          }
+        }
+        for (const n of m.nodes || []) {
+          if (n.drilldownMapId && !mapIds.has(n.drilldownMapId)) {
+            fail(templatePath, `sample #arch-data broken drilldownMapId: ${n.drilldownMapId}`);
+          }
+        }
+      }
+    } else {
+      for (const key of ['lanes', 'nodes', 'edges']) {
+        if (!Array.isArray(parsed[key]) || parsed[key].length === 0) {
+          fail(templatePath, `sample #arch-data missing required non-empty array: ${key}`);
+        }
+      }
     }
   } catch (error) {
     fail(templatePath, `invalid JSON inside #arch-data: ${error.message}`);
+  }
+}
+
+async function checkPreScanner() {
+  const scannerPath = resolve(skillDir, 'scripts/scan-codebase.mjs');
+  const source = read(scannerPath);
+  if (!source) return;
+  const forbiddenImport = /\b(?:from|import)\s+['"](?:node:)?(?:child_process|http|https|net|dns|dgram)['"]|\brequire\s*\(\s*['"](?:node:)?(?:child_process|http|https|net|dns|dgram)['"]\s*\)|\b(?:await\s+fetch|globalThis\.fetch)\s*\(/;
+  const match = source.match(forbiddenImport);
+  if (match) {
+    fail(scannerPath, `pre-scanner must remain offline and read-only (disallowed API: ${match[0]})`);
+    return;
+  }
+  try {
+    const mod = await import(pathToFileURL(scannerPath).href);
+    if (typeof mod.scanCodebase !== 'function' || typeof mod.formatScanMarkdown !== 'function') {
+      fail(scannerPath, 'expected exported scanCodebase and formatScanMarkdown functions');
+      return;
+    }
+    const sample = mod.scanCodebase(skillDir);
+    const md = mod.formatScanMarkdown(sample);
+    if (!sample?.totals?.activeFiles || !md.includes('# Architectural Pre-Scan Map')) {
+      fail(scannerPath, 'pre-scanner self-check returned empty or malformed output');
+    }
+  } catch (error) {
+    fail(scannerPath, `pre-scanner self-check failed: ${error.message}`);
   }
 }
 
@@ -103,6 +150,7 @@ const fixtureLinks = new Map();
 const files = [resolve(root, 'README.md'), ...markdownFiles(skillDir), ...markdownFiles(resolve(root, 'evals'))];
 checkMetadata();
 checkHtmlTemplate();
+await checkPreScanner();
 read(scenarios);
 
 for (const file of files) {

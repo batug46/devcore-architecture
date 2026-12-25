@@ -144,9 +144,29 @@ function validateHtmlReport(htmlPath, expects, errors) {
   try {
     const parsed = JSON.parse(rawJson);
     if (!parsed.meta || !parsed.meta.title) errors.push('HTML #arch-data missing meta.title.');
-    for (const key of ['lanes', 'nodes', 'edges', 'workflows']) {
-      if (!Array.isArray(parsed[key]) || parsed[key].length === 0) {
-        errors.push(`HTML #arch-data missing non-empty array: ${key}`);
+    if (!Array.isArray(parsed.workflows) || parsed.workflows.length === 0) {
+      errors.push('HTML #arch-data missing non-empty array: workflows');
+    }
+    if (Array.isArray(parsed.maps) && parsed.maps.length > 0) {
+      const mapIds = new Set(parsed.maps.map((m) => m.id));
+      for (const m of parsed.maps) {
+        if (!m.id || !m.title) errors.push('HTML #arch-data map missing id or title.');
+        for (const key of ['lanes', 'nodes', 'edges']) {
+          if (!Array.isArray(m[key]) || m[key].length === 0) {
+            errors.push(`HTML #arch-data map "${m.id || '?'}" missing non-empty array: ${key}`);
+          }
+        }
+        for (const n of m.nodes || []) {
+          if (n.drilldownMapId && !mapIds.has(n.drilldownMapId)) {
+            errors.push(`HTML #arch-data broken drilldownMapId: ${n.drilldownMapId}`);
+          }
+        }
+      }
+    } else {
+      for (const key of ['lanes', 'nodes', 'edges']) {
+        if (!Array.isArray(parsed[key]) || parsed[key].length === 0) {
+          errors.push(`HTML #arch-data missing non-empty array: ${key}`);
+        }
       }
     }
   } catch (error) {

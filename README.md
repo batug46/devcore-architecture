@@ -4,7 +4,7 @@ An instruction-only Agent Skill for evidence-based architecture reviews and desi
 
 ## Install and use
 
-Copy only the [skill folder](skills/devcore-architecture/), not the repository root, into your project's `.agents/skills/` directory. The entrypoint should be `.agents/skills/devcore-architecture/SKILL.md`. Keep `SKILL.md`, `references/`, and `assets/` together.
+Copy only the [skill folder](skills/devcore-architecture/), not the repository root, into your project's `.agents/skills/` directory. The entrypoint should be `.agents/skills/devcore-architecture/SKILL.md`. Keep `SKILL.md`, `references/`, `assets/`, and `scripts/` together.
 
 **Codex:** Start Codex from the project directory and invoke:
 
@@ -17,11 +17,11 @@ For user-wide Codex discovery, install the same folder under `~/.agents/skills/`
 
 - `/devcore-architecture Review this repo's architecture without changing files.`
 
-**Claude Code:** Copy the [skill folder](skills/devcore-architecture/) into `.claude/skills/devcore-architecture/` (project) or `~/.claude/skills/devcore-architecture/` (user-wide), keeping `SKILL.md`, `references/`, and `assets/` together, and invoke `/devcore-architecture`.
+**Claude Code:** Copy the [skill folder](skills/devcore-architecture/) into `.claude/skills/devcore-architecture/` (project) or `~/.claude/skills/devcore-architecture/` (user-wide), keeping `SKILL.md`, `references/`, `assets/`, and `scripts/` together, and invoke `/devcore-architecture`.
 
-**Cursor and other Agent Skills-compatible tools:** Copy the same folder into `.cursor/skills/devcore-architecture/` or `.agents/skills/devcore-architecture/` (or user-wide `~/.cursor/skills/` / `~/.agents/skills/`), keeping `SKILL.md`, `references/`, and `assets/` together.
+**Cursor and other Agent Skills-compatible tools:** Copy the same folder into `.cursor/skills/devcore-architecture/` or `.agents/skills/devcore-architecture/` (or user-wide `~/.cursor/skills/` / `~/.agents/skills/`), keeping `SKILL.md`, `references/`, `assets/`, and `scripts/` together.
 
-The skill itself requires no separate app, API key, MCP server, or runtime dependencies. It uses the host agent's permitted repository access. It does not deploy, benchmark, or modify projects by default.
+The skill itself requires no separate app, API key, MCP server, or npm/pip dependencies. It uses the host agent's permitted repository access, and bundles an optional zero-dependency local polyglot pre-scanner (`scripts/scan-codebase.mjs`, supporting TS/JS, C#, Go, Python, Java, Rust, and SQL) to map large multi-module repositories locally before deep code inspection. It does not deploy, benchmark, or modify projects by default.
 
 Documentation lookup is local-first. For a material claim that needs an online source, the skill asks for permission unless already given for the task. Context7 is optional; permitted web access to official sources is the fallback. See the [documentation lookup guide](skills/devcore-architecture/references/documentation-lookup.md).
 

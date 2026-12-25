@@ -139,7 +139,7 @@
       margin: 0;
       color: var(--fg-muted);
       font-size: 14px;
-      max-width: 82ch;
+      max-width: 84ch;
     }
 
     .header-actions {
@@ -153,7 +153,7 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      height: 32px;
+      height: 30px;
       padding: 0 10px;
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
@@ -172,6 +172,13 @@
       color: var(--accent);
       background: var(--accent-soft);
     }
+    .btn.btn-primary {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-soft);
+      font-weight: 600;
+    }
+    .btn.btn-primary:hover { background: var(--card-hover); }
     .btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.6; }
 
@@ -212,7 +219,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      margin: 18px 0 16px;
+      margin: 18px 0 14px;
       border-bottom: 1px solid var(--border);
     }
 
@@ -279,6 +286,66 @@
     .status-defect, .status-risk { color: var(--risk); background: var(--risk-soft); border-color: rgba(248, 81, 73, 0.32); }
     .status-unverified { color: var(--unverified); background: var(--unverified-soft); border: 1px dashed var(--unverified); }
 
+    /* Map Layer Switcher Bar */
+    .map-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--panel);
+    }
+
+    .map-pills {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .map-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 9px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--card);
+      color: var(--fg-muted);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+    }
+    .map-pill:hover { border-color: var(--border-strong); color: var(--fg); }
+    .map-pill.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--fg);
+      font-weight: 600;
+    }
+    .map-pill-idx { color: var(--fg-subtle); font-size: 10.5px; }
+    .map-pill.active .map-pill-idx { color: var(--accent); }
+    .map-risk-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--risk);
+      flex-shrink: 0;
+    }
+
+    .map-summary {
+      font-size: 12.5px;
+      color: var(--fg-muted);
+      margin: 0 0 12px;
+    }
+
     /* Toolbar */
     .toolbar {
       display: flex;
@@ -292,6 +359,7 @@
     .filter-group {
       display: flex;
       flex-wrap: wrap;
+      align-items: center;
       gap: 6px;
     }
 
@@ -334,7 +402,7 @@
       background-image: radial-gradient(var(--bg-dot) 1px, transparent 1px);
       background-size: 24px 24px;
       overflow-x: auto;
-      padding: 16px;
+      padding: 16px 20px;
     }
 
     .topology-stage {
@@ -346,7 +414,7 @@
       position: relative;
       z-index: 1;
       display: grid;
-      gap: 48px;
+      gap: 56px;
       align-items: start;
     }
 
@@ -374,28 +442,24 @@
 
     .edge-label-bg {
       fill: var(--panel);
-      stroke: var(--border);
+      stroke: var(--border-strong);
       stroke-width: 1;
-      transition: opacity 150ms ease;
     }
     .edge-label-text {
-      fill: var(--fg-muted);
+      fill: var(--fg);
       font-family: var(--font-mono);
       font-size: 10px;
+      font-weight: 550;
       text-anchor: middle;
       dominant-baseline: central;
-      transition: opacity 150ms ease;
     }
-    .edge-group.dimmed .edge-label-bg,
-    .edge-group.dimmed .edge-label-text { opacity: 0; }
-    .edge-group.highlighted .edge-label-text { fill: var(--fg); font-weight: 600; }
     .edge-group.highlighted .edge-label-bg { stroke: var(--accent); }
     .edge-group.risk.highlighted .edge-label-bg { stroke: var(--risk); }
 
     .lane {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 18px;
       padding: 12px;
       border: 1px dashed var(--border);
       border-radius: var(--radius);
@@ -480,6 +544,26 @@
       overflow-wrap: anywhere;
     }
 
+    .drill-pill {
+      display: inline-flex;
+      align-items: center;
+      align-self: flex-start;
+      gap: 5px;
+      margin-top: 4px;
+      padding: 2px 7px;
+      border-radius: 3px;
+      border: 1px solid rgba(88, 166, 255, 0.35);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+    .drill-pill:hover { border-color: var(--accent); }
+
     /* Inspector */
     .inspector {
       position: sticky;
@@ -503,6 +587,13 @@
       font-size: 16px;
       font-weight: 650;
       letter-spacing: -0.01em;
+    }
+
+    .inspector-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
     }
 
     .inspector-block-title {
@@ -856,9 +947,7 @@
     }
     .ordered-list strong { color: var(--fg); }
 
-    .table-wrap {
-      overflow-x: auto;
-    }
+    .table-wrap { overflow-x: auto; }
 
     table {
       width: 100%;
@@ -883,9 +972,7 @@
       background: var(--bg);
     }
 
-    tr.recommended td {
-      background: var(--ok-soft);
-    }
+    tr.recommended td { background: var(--ok-soft); }
 
     .trigger-card {
       padding: 10px 12px;
@@ -948,7 +1035,7 @@
         --risk: #cf222e;
         --edge-default: #64748b;
       }
-      .header-actions, .nav-bar, .toolbar, .stepper-controls { display: none !important; }
+      .header-actions, .nav-bar, .toolbar, .stepper-controls, .map-bar { display: none !important; }
       .view-section { display: block !important; margin-bottom: 24px; page-break-inside: avoid; }
       .topology-layout { grid-template-columns: 1fr; }
       .stage-wrap { background-image: none; overflow: visible; }
@@ -964,80 +1051,130 @@
     "mode": "review",
     "meta": {
       "title": "Sample Order & Fulfillment Architecture",
-      "thesis": "Template preview: replace this JSON payload with verified repository evidence or a greenfield blueprint.",
+      "thesis": "Template preview demonstrating multi-level drill-down from System Overview into Subsystem Detail Maps and step-by-step workflows.",
       "scope": "Template sample snapshot",
       "revision": "sample@0000000",
-      "date": "2026-12-24"
+      "date": "2026-12-25"
     },
     "stats": [
-      { "value": "4", "label": "Components" },
-      { "value": "1", "label": "Workflow traced" },
+      { "value": "2", "label": "Architecture maps" },
+      { "value": "6", "label": "Components" },
       { "value": "1", "label": "Open defect" }
     ],
-    "lanes": [
-      { "id": "ingress", "title": "Ingress & Auth", "boundaryNote": "Public HTTP boundary" },
-      { "id": "app", "title": "Application", "boundaryNote": "Trusted compute" },
-      { "id": "data", "title": "Durable State", "boundaryNote": "Persistence & queue" }
-    ],
-    "nodes": [
+    "maps": [
       {
-        "id": "api",
-        "lane": "ingress",
-        "kind": "HTTP API",
-        "title": "Order Intake Route",
-        "status": "verified",
-        "statusLabel": "Verified in code",
-        "summary": "Authenticates callers, validates payloads, and writes orders.",
-        "boundary": "Enforces bearer token verification and tenant membership.",
-        "locations": ["src/routes/orders.ts:1"],
-        "notes": ["Uses parameterized queries and returns 202 Accepted."]
+        "id": "overview",
+        "title": "System Overview",
+        "summary": "Bird's-eye trust boundaries. Click Fulfillment Subsystem to inspect internal queue and carrier mechanics.",
+        "lanes": [
+          { "id": "ingress", "title": "Ingress & Auth", "boundaryNote": "Public HTTP boundary" },
+          { "id": "core", "title": "Core Subsystems", "boundaryNote": "Trusted compute" },
+          { "id": "data", "title": "Durable State", "boundaryNote": "Persistence & broker" }
+        ],
+        "nodes": [
+          {
+            "id": "api",
+            "lane": "ingress",
+            "kind": "HTTP API",
+            "title": "Order Intake API",
+            "status": "verified",
+            "statusLabel": "Verified in code",
+            "summary": "Authenticates callers, validates payloads, and writes orders.",
+            "boundary": "Enforces bearer token verification and tenant membership.",
+            "locations": ["src/routes/orders.ts:1"],
+            "notes": ["Uses parameterized queries and returns 202 Accepted."]
+          },
+          {
+            "id": "fulfillment_sub",
+            "lane": "core",
+            "kind": "SUBSYSTEM",
+            "title": "Fulfillment Pipeline",
+            "status": "defect",
+            "statusLabel": "Defect",
+            "summary": "Asynchronous worker and carrier booking subsystem.",
+            "boundary": "Contains non-idempotent carrier booking and unverified DLQ topology.",
+            "locations": ["src/workers/fulfillment.ts:1", "ops/broker.yml:1"],
+            "drilldownMapId": "fulfillment-detail",
+            "workflowId": "order-flow",
+            "notes": ["Open subsystem map to inspect queue and carrier call order."]
+          },
+          {
+            "id": "db",
+            "lane": "data",
+            "kind": "POSTGRES",
+            "title": "Orders Database",
+            "status": "verified",
+            "statusLabel": "Verified in code",
+            "summary": "Authoritative order and receipt ledger.",
+            "boundary": "Enforces unique order IDs and transactional writes.",
+            "locations": ["db/migrations/001_orders.sql:1"],
+            "notes": []
+          }
+        ],
+        "edges": [
+          { "from": "api", "to": "db", "label": "SQL TX", "status": "normal" },
+          { "from": "api", "to": "fulfillment_sub", "label": "Enqueue", "status": "async" },
+          { "from": "fulfillment_sub", "to": "db", "label": "Mark Done", "status": "risk" }
+        ]
       },
       {
-        "id": "worker",
-        "lane": "app",
-        "kind": "WORKER",
-        "title": "Fulfillment Worker",
-        "status": "defect",
-        "statusLabel": "Defect",
-        "summary": "Consumes accepted orders and calls downstream carrier.",
-        "boundary": "At-least-once consumer without idempotency key on carrier call.",
-        "locations": ["src/workers/fulfillment.ts:1"],
-        "notes": ["Crash between carrier call and ack duplicates shipments."]
-      },
-      {
-        "id": "db",
-        "lane": "data",
-        "kind": "POSTGRES",
-        "title": "Orders Database",
-        "status": "verified",
-        "statusLabel": "Verified in code",
-        "summary": "Authoritative order and receipt ledger.",
-        "boundary": "Enforces unique order IDs and transactional writes.",
-        "locations": ["db/migrations/001_orders.sql:1"],
-        "notes": []
-      },
-      {
-        "id": "queue",
-        "lane": "data",
-        "kind": "BROKER",
-        "title": "Orders Queue",
-        "status": "unverified",
-        "statusLabel": "Insufficient evidence",
-        "summary": "Durable queue linking API intake to fulfillment worker.",
-        "boundary": "Dead-letter exchange and cluster quorum config absent from snapshot.",
-        "locations": ["ops/broker.yml:1"],
-        "notes": ["Verify durable DLQ binding and replication before launch."]
+        "id": "fulfillment-detail",
+        "title": "Fulfillment Pipeline",
+        "summary": "Internal breakdown of queue delivery, worker execution, carrier booking, and completion writes.",
+        "workflowId": "order-flow",
+        "lanes": [
+          { "id": "broker", "title": "Message Broker", "boundaryNote": "At-least-once delivery" },
+          { "id": "worker_lane", "title": "Consumer", "boundaryNote": "Manual ack worker" },
+          { "id": "external", "title": "External & State", "boundaryNote": "Side effects" }
+        ],
+        "nodes": [
+          {
+            "id": "orders_q",
+            "lane": "broker",
+            "kind": "QUEUE",
+            "title": "Orders Queue",
+            "status": "unverified",
+            "statusLabel": "Insufficient evidence",
+            "summary": "Durable queue linking intake to fulfillment worker.",
+            "boundary": "Dead-letter exchange and replication settings omitted from snapshot.",
+            "locations": ["ops/broker.yml:1"],
+            "notes": ["Verify durable DLQ binding and quorum replication."]
+          },
+          {
+            "id": "worker",
+            "lane": "worker_lane",
+            "kind": "WORKER",
+            "title": "Fulfillment Worker",
+            "status": "defect",
+            "statusLabel": "Defect",
+            "summary": "Calls downstream carrier without an idempotency key before ack.",
+            "boundary": "Crash between carrier booking and ack repeats the shipment.",
+            "locations": ["src/workers/fulfillment.ts:1"],
+            "notes": ["Pass stable order ID as carrier idempotency key and persist before ack."]
+          },
+          {
+            "id": "carrier",
+            "lane": "external",
+            "kind": "EXTERNAL API",
+            "title": "Carrier API",
+            "status": "defect",
+            "statusLabel": "Defect",
+            "summary": "Books physical shipments over HTTP.",
+            "boundary": "Supports idempotency keys, but worker does not supply one.",
+            "locations": ["src/workers/fulfillment.ts:1"],
+            "notes": []
+          }
+        ],
+        "edges": [
+          { "from": "orders_q", "to": "worker", "label": "Deliver", "status": "risk" },
+          { "from": "worker", "to": "carrier", "label": "POST book()", "status": "risk" }
+        ]
       }
-    ],
-    "edges": [
-      { "from": "api", "to": "db", "label": "SQL TX", "status": "normal" },
-      { "from": "api", "to": "queue", "label": "Publish", "status": "async" },
-      { "from": "queue", "to": "worker", "label": "Deliver", "status": "risk" },
-      { "from": "worker", "to": "db", "label": "Mark Done", "status": "unverified" }
     ],
     "workflows": [
       {
         "id": "order-flow",
+        "mapId": "fulfillment-detail",
         "title": "Order Submission to Fulfillment",
         "summary": "Traces intake persistence, queue handoff, and carrier execution.",
         "steps": [
@@ -1052,7 +1189,7 @@
             "failure": "Validation or auth failure rejects with 4xx before any state mutation."
           },
           {
-            "from": "queue",
+            "from": "orders_q",
             "to": "worker",
             "operation": "Consume & book carrier",
             "status": "defect",
@@ -1136,6 +1273,13 @@
     const defaultUi = {
       modeReview: 'REVIEW // ARCHITECTURE X-RAY',
       modeDesign: 'DESIGN // SYSTEM BLUEPRINT',
+      overviewMap: 'System Overview',
+      backToOverview: '← Overview',
+      drillDown: 'Drill down ↘',
+      openSubsystemMap: 'Open Subsystem Map →',
+      traceWorkflow: 'Trace Workflow →',
+      locateOnMap: 'Locate on Map →',
+      clearSelection: 'Show All Edges',
       tabTopology: 'Topology & Boundaries',
       tabWorkflow: 'Workflow Walkthrough',
       tabLedgerReview: 'Findings & Roadmap',
@@ -1143,7 +1287,7 @@
       themeDark: 'DARK',
       themeLight: 'LIGHT',
       printBtn: 'PRINT / PDF',
-      kbdHint: 'Keys: 1-3 views · ←/→ steps',
+      kbdHint: 'Keys: 1-3 views · 0 overview · ←/→ steps',
       filterAll: 'All',
       filterRisk: mode === 'design' ? 'Constraints' : 'Defects',
       filterMeasure: mode === 'design' ? 'Assumed' : 'Measure',
@@ -1213,20 +1357,52 @@
       else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) setTheme('light');
     })();
 
-    const nodes = Array.isArray(data.nodes) ? data.nodes : [];
-    const nodeById = new Map(nodes.map((n) => [n.id, n]));
-    const edges = Array.isArray(data.edges) ? data.edges : [];
-    const lanes = Array.isArray(data.lanes) ? data.lanes : [];
+    // Normalize single-level or multi-level maps[]
+    const maps = Array.isArray(data.maps) && data.maps.length
+      ? data.maps.map((m, idx) => ({
+          id: m.id || `map-${idx}`,
+          title: m.title || (idx === 0 ? ui.overviewMap : `Map ${idx}`),
+          summary: m.summary || '',
+          workflowId: m.workflowId || null,
+          lanes: Array.isArray(m.lanes) ? m.lanes : [],
+          nodes: Array.isArray(m.nodes) ? m.nodes : [],
+          edges: Array.isArray(m.edges) ? m.edges : [],
+        }))
+      : [{
+          id: 'overview',
+          title: ui.overviewMap,
+          summary: '',
+          workflowId: null,
+          lanes: Array.isArray(data.lanes) ? data.lanes : [],
+          nodes: Array.isArray(data.nodes) ? data.nodes : [],
+          edges: Array.isArray(data.edges) ? data.edges : [],
+        }];
+
+    const mapById = new Map(maps.map((m) => [m.id, m]));
+    const globalNodeById = new Map();
+    for (const m of maps) {
+      for (const n of m.nodes) {
+        if (!globalNodeById.has(n.id)) globalNodeById.set(n.id, { node: n, mapId: m.id });
+      }
+    }
     const workflows = Array.isArray(data.workflows) ? data.workflows : [];
+
+    function defaultNodeForMap(mapObj) {
+      if (!mapObj || !mapObj.nodes.length) return null;
+      return (mapObj.nodes.find((n) => statusNorm(n.status) === 'defect') || mapObj.nodes[0]).id;
+    }
 
     const state = {
       tab: 'topology',
+      mapId: maps[0].id,
       nodeFilter: 'all',
-      selectedNodeId: (nodes.find((n) => statusNorm(n.status) === 'defect') || nodes[0] || {}).id || null,
+      selectedNodeId: defaultNodeForMap(maps[0]),
       workflowIndex: 0,
-      stepIndex: -1, // -1 = all steps visible
+      stepIndex: -1,
       findingFilter: 'all',
     };
+
+    const getActiveMap = () => mapById.get(state.mapId) || maps[0];
 
     // Header
     const themeBtn = el('button', {
@@ -1236,6 +1412,7 @@
         const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
         setTheme(next);
         themeBtn.lastChild.textContent = next === 'light' ? ui.themeDark : ui.themeLight;
+        requestAnimationFrame(drawEdges);
       },
     }, [
       svgIcon(['M8 2a6 6 0 1 0 6 6 4.5 4.5 0 0 1-6-6Z']),
@@ -1294,6 +1471,29 @@
       if (tabId === 'topology') requestAnimationFrame(drawEdges);
     };
 
+    const openMap = (targetMapId, selectNodeId = null) => {
+      const target = mapById.get(targetMapId);
+      if (!target) return;
+      state.mapId = target.id;
+      state.nodeFilter = 'all';
+      state.selectedNodeId = selectNodeId && target.nodes.some((n) => n.id === selectNodeId)
+        ? selectNodeId
+        : defaultNodeForMap(target);
+      renderTopologyView();
+      if (state.tab !== 'topology') setActiveTab('topology');
+      else requestAnimationFrame(drawEdges);
+    };
+
+    const openWorkflowById = (wfId) => {
+      const idx = workflows.findIndex((w) => w.id === wfId);
+      if (idx >= 0) {
+        state.workflowIndex = idx;
+        state.stepIndex = -1;
+        renderWorkflows();
+      }
+      setActiveTab('workflow');
+    };
+
     const navBar = el('nav', { class: 'nav-bar', 'aria-label': 'Report Views' }, [
       el('div', { class: 'tabs', role: 'tablist' }, tabDefs.map((t) => {
         const b = el('button', {
@@ -1311,108 +1511,238 @@
       el('div', { class: 'kbd-hint', text: ui.kbdHint }),
     ]);
 
-    // === VIEW 1: TOPOLOGY ===
+    // === VIEW 1: MULTI-LEVEL TOPOLOGY ===
     const topologySection = el('section', { class: 'view-section active', id: 'view-topology' });
     viewContainers.set('topology', topologySection);
 
-    const filterDefs = [
-      { id: 'all', label: ui.filterAll },
-      { id: 'defect', label: ui.filterRisk },
-      { id: 'measure', label: ui.filterMeasure },
-      { id: 'unverified', label: ui.filterUnverified },
-      { id: 'verified', label: ui.filterVerified },
-    ];
-    const filterButtons = new Map();
-    const filterGroup = el('div', { class: 'filter-group' }, filterDefs.map((f) => {
-      const b = el('button', {
-        class: `btn ${f.id === state.nodeFilter ? 'active' : ''}`,
-        type: 'button',
-        onClick: () => {
-          state.nodeFilter = f.id;
-          for (const [id, btn] of filterButtons) btn.classList.toggle('active', id === f.id);
-          updateTopologyHighlights();
-        },
-      }, f.label);
-      filterButtons.set(f.id, b);
-      return b;
-    }));
-
-    const legend = el('div', { class: 'legend' }, [
-      el('span', { class: 'legend-item' }, [el('span', { class: 'legend-line' }), ui.legendSolid]),
-      el('span', { class: 'legend-item' }, [el('span', { class: 'legend-line risk' }), ui.legendRisk]),
-      el('span', { class: 'legend-item' }, [el('span', { class: 'legend-line dashed' }), ui.legendDashed]),
-    ]);
-
     const svgNS = 'http://www.w3.org/2000/svg';
-    const edgeSvg = document.createElementNS(svgNS, 'svg');
-    edgeSvg.setAttribute('class', 'edge-layer');
-    edgeSvg.setAttribute('aria-hidden', 'true');
+    let nodeCardMap = new Map();
+    let edgeGroupRefs = [];
+    let currentTopologyStage = null;
+    let currentEdgeSvg = null;
+    let currentInspector = null;
+    let currentResizeObserver = null;
 
-    const lanesGrid = el('div', { class: 'lanes-grid' });
-    lanesGrid.style.gridTemplateColumns = `repeat(${Math.max(lanes.length, 1)}, minmax(150px, 1fr))`;
+    function renderTopologyView() {
+      if (currentResizeObserver) {
+        currentResizeObserver.disconnect();
+        currentResizeObserver = null;
+      }
+      topologySection.textContent = '';
+      nodeCardMap = new Map();
+      edgeGroupRefs = [];
 
-    const nodeCardMap = new Map();
-    for (const lane of lanes) {
-      const laneNodes = nodes.filter((n) => n.lane === lane.id);
-      const laneEl = el('div', { class: 'lane' }, [
-        el('div', { class: 'lane-header' }, [
-          el('div', { class: 'lane-title', text: lane.title || lane.id }),
-          lane.boundaryNote ? el('div', { class: 'lane-note', text: lane.boundaryNote }) : null,
-        ]),
-        ...laneNodes.map((n) => {
-          const norm = statusNorm(n.status);
-          const card = el('button', {
+      const activeMap = getActiveMap();
+      const mapNodes = activeMap.nodes;
+      const mapNodeById = new Map(mapNodes.map((n) => [n.id, n]));
+
+      // Map Layer Switcher Bar (when multiple maps exist)
+      if (maps.length > 1) {
+        const pills = el('div', { class: 'map-pills' }, maps.map((m, idx) => {
+          const hasRisk = m.nodes.some((n) => statusNorm(n.status) === 'defect');
+          return el('button', {
             type: 'button',
-            class: `node-card status-border-${norm}`,
-            'data-node-id': n.id,
+            class: `map-pill ${m.id === activeMap.id ? 'active' : ''}`,
+            onClick: () => openMap(m.id),
+          }, [
+            el('span', { class: 'map-pill-idx', text: String(idx).padStart(2, '0') }),
+            m.title,
+            hasRisk ? el('span', { class: 'map-risk-dot', title: 'Contains defect/risk' }) : null,
+          ]);
+        }));
+
+        const rightControls = el('div', { class: 'filter-group' }, [
+          activeMap.id !== maps[0].id
+            ? el('button', { type: 'button', class: 'btn', onClick: () => openMap(maps[0].id) }, ui.backToOverview)
+            : null,
+          activeMap.workflowId && workflows.some((w) => w.id === activeMap.workflowId)
+            ? el('button', { type: 'button', class: 'btn btn-primary', onClick: () => openWorkflowById(activeMap.workflowId) }, ui.traceWorkflow)
+            : null,
+        ]);
+
+        topologySection.appendChild(el('div', { class: 'map-bar' }, [pills, rightControls]));
+        if (activeMap.summary) {
+          topologySection.appendChild(el('p', { class: 'map-summary', text: activeMap.summary }));
+        }
+      }
+
+      // Filter & Legend toolbar
+      const filterDefs = [
+        { id: 'all', label: ui.filterAll },
+        { id: 'defect', label: ui.filterRisk },
+        { id: 'measure', label: ui.filterMeasure },
+        { id: 'unverified', label: ui.filterUnverified },
+        { id: 'verified', label: ui.filterVerified },
+      ];
+      const filterButtons = new Map();
+      const filterGroup = el('div', { class: 'filter-group' }, [
+        ...filterDefs.map((f) => {
+          const b = el('button', {
+            class: `btn ${f.id === state.nodeFilter ? 'active' : ''}`,
+            type: 'button',
             onClick: () => {
-              state.selectedNodeId = n.id;
-              renderInspector();
+              state.nodeFilter = f.id;
+              for (const [id, btn] of filterButtons) btn.classList.toggle('active', id === f.id);
               updateTopologyHighlights();
             },
-          }, [
-            el('div', { class: 'node-top' }, [
-              el('span', { class: 'node-kind', text: n.kind || 'COMPONENT' }),
-              statusBadge(n.status, n.statusLabel),
-            ]),
-            el('div', { class: 'node-title', text: n.title || n.id }),
-            n.summary ? el('div', { class: 'node-summary', text: n.summary }) : null,
-          ]);
-          nodeCardMap.set(n.id, card);
-          return card;
+          }, f.label);
+          filterButtons.set(f.id, b);
+          return b;
         }),
+        el('button', {
+          type: 'button',
+          class: `btn ${state.selectedNodeId == null ? 'active' : ''}`,
+          onClick: () => {
+            state.selectedNodeId = null;
+            renderInspector();
+            updateTopologyHighlights();
+          },
+        }, ui.clearSelection),
       ]);
-      lanesGrid.appendChild(laneEl);
+
+      const legend = el('div', { class: 'legend' }, [
+        el('span', { class: 'legend-item' }, [el('span', { class: 'legend-line' }), ui.legendSolid]),
+        el('span', { class: 'legend-item' }, [el('span', { class: 'legend-line risk' }), ui.legendRisk]),
+        el('span', { class: 'legend-item' }, [el('span', { class: 'legend-line dashed' }), ui.legendDashed]),
+      ]);
+
+      topologySection.appendChild(el('div', { class: 'toolbar' }, [filterGroup, legend]));
+
+      const edgeSvg = document.createElementNS(svgNS, 'svg');
+      edgeSvg.setAttribute('class', 'edge-layer');
+      edgeSvg.setAttribute('aria-hidden', 'true');
+      currentEdgeSvg = edgeSvg;
+
+      const lanesGrid = el('div', { class: 'lanes-grid' });
+      lanesGrid.style.gridTemplateColumns = `repeat(${Math.max(activeMap.lanes.length, 1)}, minmax(150px, 1fr))`;
+
+      for (const lane of activeMap.lanes) {
+        const laneNodes = mapNodes.filter((n) => n.lane === lane.id);
+        const laneEl = el('div', { class: 'lane' }, [
+          el('div', { class: 'lane-header' }, [
+            el('div', { class: 'lane-title', text: lane.title || lane.id }),
+            lane.boundaryNote ? el('div', { class: 'lane-note', text: lane.boundaryNote }) : null,
+          ]),
+          ...laneNodes.map((n) => {
+            const norm = statusNorm(n.status);
+            const hasDrill = Boolean(n.drilldownMapId && mapById.has(n.drilldownMapId));
+            const card = el('div', {
+              role: 'button',
+              tabindex: '0',
+              class: `node-card status-border-${norm}`,
+              'data-node-id': n.id,
+              onClick: () => {
+                state.selectedNodeId = n.id;
+                renderInspector();
+                updateTopologyHighlights();
+              },
+              onDblclick: () => {
+                if (hasDrill) openMap(n.drilldownMapId);
+              },
+              onKeydown: (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  state.selectedNodeId = n.id;
+                  renderInspector();
+                  updateTopologyHighlights();
+                }
+              },
+            }, [
+              el('div', { class: 'node-top' }, [
+                el('span', { class: 'node-kind', text: n.kind || 'COMPONENT' }),
+                statusBadge(n.status, n.statusLabel),
+              ]),
+              el('div', { class: 'node-title', text: n.title || n.id }),
+              n.summary ? el('div', { class: 'node-summary', text: n.summary }) : null,
+              hasDrill
+                ? el('button', {
+                    type: 'button',
+                    class: 'drill-pill',
+                    onClick: (ev) => {
+                      ev.stopPropagation();
+                      openMap(n.drilldownMapId);
+                    },
+                  }, ui.drillDown)
+                : null,
+            ]);
+            nodeCardMap.set(n.id, card);
+            return card;
+          }),
+        ]);
+        lanesGrid.appendChild(laneEl);
+      }
+
+      const topologyStage = el('div', { class: 'topology-stage' }, [edgeSvg, lanesGrid]);
+      currentTopologyStage = topologyStage;
+
+      const stageWrap = el('div', {
+        class: 'stage-wrap',
+        onClick: (ev) => {
+          if (!ev.target.closest('.node-card')) {
+            state.selectedNodeId = null;
+            renderInspector();
+            updateTopologyHighlights();
+          }
+        },
+      }, [topologyStage]);
+
+      const inspector = el('aside', { class: 'inspector', 'aria-label': 'Component Inspector' });
+      currentInspector = inspector;
+
+      topologySection.appendChild(el('div', { class: 'topology-layout' }, [stageWrap, inspector]));
+
+      renderInspector();
+      if (typeof ResizeObserver !== 'undefined') {
+        currentResizeObserver = new ResizeObserver(() => requestAnimationFrame(drawEdges));
+        currentResizeObserver.observe(topologyStage);
+      }
+      requestAnimationFrame(drawEdges);
     }
 
-    const topologyStage = el('div', { class: 'topology-stage' }, [edgeSvg, lanesGrid]);
-    const inspector = el('aside', { class: 'inspector', 'aria-label': 'Component Inspector' });
-
-    topologySection.appendChild(el('div', { class: 'toolbar' }, [filterGroup, legend]));
-    topologySection.appendChild(el('div', { class: 'topology-layout' }, [
-      el('div', { class: 'stage-wrap' }, [topologyStage]),
-      inspector,
-    ]));
-
     function renderInspector() {
-      inspector.textContent = '';
-      const node = nodeById.get(state.selectedNodeId);
+      if (!currentInspector) return;
+      currentInspector.textContent = '';
+      const activeMap = getActiveMap();
+      const mapNodeById = new Map(activeMap.nodes.map((n) => [n.id, n]));
+      const node = mapNodeById.get(state.selectedNodeId);
+
       if (!node) {
-        inspector.appendChild(el('p', { class: 'empty-note', text: ui.inspectorEmpty }));
+        currentInspector.appendChild(el('p', { class: 'empty-note', text: ui.inspectorEmpty }));
         return;
       }
 
-      inspector.appendChild(el('div', { class: 'inspector-head' }, [
+      const hasDrill = Boolean(node.drilldownMapId && mapById.has(node.drilldownMapId));
+      const hasWf = Boolean(node.workflowId && workflows.some((w) => w.id === node.workflowId));
+
+      currentInspector.appendChild(el('div', { class: 'inspector-head' }, [
         el('div', { class: 'node-top' }, [
           el('span', { class: 'node-kind', text: node.kind || 'COMPONENT' }),
           statusBadge(node.status, node.statusLabel),
         ]),
         el('h2', { class: 'inspector-title', text: node.title || node.id }),
         node.summary ? el('p', { class: 'inspector-text', text: node.summary }) : null,
+        (hasDrill || hasWf)
+          ? el('div', { class: 'inspector-actions' }, [
+              hasDrill
+                ? el('button', {
+                    type: 'button',
+                    class: 'btn btn-primary',
+                    onClick: () => openMap(node.drilldownMapId),
+                  }, ui.openSubsystemMap)
+                : null,
+              hasWf
+                ? el('button', {
+                    type: 'button',
+                    class: 'btn',
+                    onClick: () => openWorkflowById(node.workflowId),
+                  }, ui.traceWorkflow)
+                : null,
+            ])
+          : null,
       ]));
 
       if (node.boundary) {
-        inspector.appendChild(el('div', {}, [
+        currentInspector.appendChild(el('div', {}, [
           el('h3', { class: 'inspector-block-title', text: ui.lblBoundary }),
           el('p', { class: 'inspector-text', text: node.boundary }),
         ]));
@@ -1420,18 +1750,18 @@
 
       const locs = Array.isArray(node.locations) ? node.locations : (Array.isArray(node.contracts) ? node.contracts : []);
       if (locs.length) {
-        inspector.appendChild(el('div', {}, [
+        currentInspector.appendChild(el('div', {}, [
           el('h3', { class: 'inspector-block-title', text: ui.lblLocations }),
           el('div', { class: 'chip-list' }, locs.map((loc) => el('span', { class: 'code-chip', text: loc }))),
         ]));
       }
 
-      const inbound = edges.filter((e) => e.to === node.id);
-      const outbound = edges.filter((e) => e.from === node.id);
+      const inbound = activeMap.edges.filter((e) => e.to === node.id);
+      const outbound = activeMap.edges.filter((e) => e.from === node.id);
       if (inbound.length || outbound.length) {
         const list = el('div', { class: 'conn-list' });
         for (const e of inbound) {
-          const src = nodeById.get(e.from);
+          const src = mapNodeById.get(e.from);
           list.appendChild(el('button', {
             type: 'button',
             class: 'conn-btn',
@@ -1446,7 +1776,7 @@
           ]));
         }
         for (const e of outbound) {
-          const dst = nodeById.get(e.to);
+          const dst = mapNodeById.get(e.to);
           list.appendChild(el('button', {
             type: 'button',
             class: 'conn-btn',
@@ -1460,7 +1790,7 @@
             el('span', { class: 'conn-dir', text: 'OUT →' }),
           ]));
         }
-        inspector.appendChild(el('div', {}, [
+        currentInspector.appendChild(el('div', {}, [
           el('h3', { class: 'inspector-block-title', text: ui.lblConnections }),
           list,
         ]));
@@ -1468,24 +1798,38 @@
 
       const notes = Array.isArray(node.notes) ? node.notes : [];
       if (notes.length) {
-        inspector.appendChild(el('div', {}, [
+        currentInspector.appendChild(el('div', {}, [
           el('h3', { class: 'inspector-block-title', text: ui.lblNotes }),
           el('ul', { class: 'mini-list' }, notes.map((txt) => el('li', { text: txt }))),
         ]));
       }
     }
 
-    const edgeGroupRefs = [];
+    function cubicPoint(p0, p1, p2, p3, t) {
+      const mt = 1 - t;
+      return {
+        x: mt * mt * mt * p0.x + 3 * mt * mt * t * p1.x + 3 * mt * t * t * p2.x + t * t * t * p3.x,
+        y: mt * mt * mt * p0.y + 3 * mt * mt * t * p1.y + 3 * mt * t * t * p2.y + t * t * t * p3.y,
+      };
+    }
+
+    function rectsOverlap(r1, r2, pad = 2) {
+      return !(r1.x + r1.w + pad < r2.x || r2.x + r2.w + pad < r1.x || r1.y + r1.h + pad < r2.y || r2.y + r2.h + pad < r1.y);
+    }
 
     function drawEdges() {
-      const stageRect = topologyStage.getBoundingClientRect();
+      if (!currentTopologyStage || !currentEdgeSvg) return;
+      const stageRect = currentTopologyStage.getBoundingClientRect();
       if (stageRect.width === 0 || stageRect.height === 0) return;
 
-      edgeSvg.setAttribute('width', String(Math.ceil(stageRect.width)));
-      edgeSvg.setAttribute('height', String(Math.ceil(stageRect.height)));
-      edgeSvg.setAttribute('viewBox', `0 0 ${Math.ceil(stageRect.width)} ${Math.ceil(stageRect.height)}`);
-      edgeSvg.textContent = '';
-      edgeGroupRefs.length = 0;
+      const activeMap = getActiveMap();
+      const mapEdges = activeMap.edges;
+
+      currentEdgeSvg.setAttribute('width', String(Math.ceil(stageRect.width)));
+      currentEdgeSvg.setAttribute('height', String(Math.ceil(stageRect.height)));
+      currentEdgeSvg.setAttribute('viewBox', `0 0 ${Math.ceil(stageRect.width)} ${Math.ceil(stageRect.height)}`);
+      currentEdgeSvg.textContent = '';
+      edgeGroupRefs = [];
 
       const defs = document.createElementNS(svgNS, 'defs');
       const addMarker = (id, color) => {
@@ -1507,38 +1851,42 @@
       addMarker('arrow-default', cs.getPropertyValue('--edge-default').trim() || '#4b586e');
       addMarker('arrow-accent', cs.getPropertyValue('--accent').trim() || '#58a6ff');
       addMarker('arrow-risk', cs.getPropertyValue('--risk').trim() || '#f85149');
-      edgeSvg.appendChild(defs);
+      currentEdgeSvg.appendChild(defs);
+
+      // Snapshot all card bounding rects in stage coordinates for collision checks
+      const cardRects = [];
+      const cardRectById = new Map();
+      for (const [id, card] of nodeCardMap) {
+        const r = card.getBoundingClientRect();
+        const box = {
+          id,
+          x: r.left - stageRect.left,
+          y: r.top - stageRect.top,
+          w: r.width,
+          h: r.height,
+          left: r.left - stageRect.left,
+          right: r.right - stageRect.left,
+          top: r.top - stageRect.top,
+          bottom: r.bottom - stageRect.top,
+          cx: r.left - stageRect.left + r.width / 2,
+          cy: r.top - stageRect.top + r.height / 2,
+        };
+        cardRects.push(box);
+        cardRectById.set(id, box);
+      }
 
       const pairCounts = new Map();
-      for (const e of edges) {
+      for (const e of mapEdges) {
         const key = [e.from, e.to].sort().join('::');
         pairCounts.set(key, (pairCounts.get(key) || 0) + 1);
       }
       const pairSeen = new Map();
+      const placedLabels = [];
 
-      for (const e of edges) {
-        const fromEl = nodeCardMap.get(e.from);
-        const toEl = nodeCardMap.get(e.to);
-        if (!fromEl || !toEl) continue;
-
-        const r1 = fromEl.getBoundingClientRect();
-        const r2 = toEl.getBoundingClientRect();
-        const a = {
-          left: r1.left - stageRect.left,
-          right: r1.right - stageRect.left,
-          top: r1.top - stageRect.top,
-          bottom: r1.bottom - stageRect.top,
-          cx: r1.left - stageRect.left + r1.width / 2,
-          cy: r1.top - stageRect.top + r1.height / 2,
-        };
-        const b = {
-          left: r2.left - stageRect.left,
-          right: r2.right - stageRect.left,
-          top: r2.top - stageRect.top,
-          bottom: r2.bottom - stageRect.top,
-          cx: r2.left - stageRect.left + r2.width / 2,
-          cy: r2.top - stageRect.top + r2.height / 2,
-        };
+      for (const e of mapEdges) {
+        const a = cardRectById.get(e.from);
+        const b = cardRectById.get(e.to);
+        if (!a || !b) continue;
 
         const pairKey = [e.from, e.to].sort().join('::');
         const idx = pairSeen.get(pairKey) || 0;
@@ -1546,34 +1894,50 @@
         const total = pairCounts.get(pairKey) || 1;
         const offset = (idx - (total - 1) / 2) * 16;
 
-        let d, lx, ly;
+        let p0, p1, p2, p3;
         const sameColumn = Math.abs(a.cx - b.cx) < 40;
         if (sameColumn) {
-          const goingDown = b.cy >= a.cy;
-          const x1 = a.cx + offset;
-          const y1 = goingDown ? a.bottom : a.top;
-          const x2 = b.cx + offset;
-          const y2 = goingDown ? b.top : b.bottom;
-          const bend = (goingDown ? 1 : -1) * Math.max(18, Math.abs(y2 - y1) * 0.4);
-          d = `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`;
-          lx = (x1 + x2) / 2;
-          ly = (y1 + y2) / 2;
+          const minY = Math.min(a.cy, b.cy);
+          const maxY = Math.max(a.cy, b.cy);
+          const hasCardBetween = cardRects.some((c) =>
+            c.id !== a.id && c.id !== b.id && Math.abs(c.cx - a.cx) < 40 && c.cy > minY && c.cy < maxY
+          );
+          if (hasCardBetween) {
+            // Route cleanly around the right gutter so the edge never crosses an intermediate card
+            const gutterX = Math.max(a.right, b.right) + 24 + Math.abs(offset);
+            p0 = { x: a.right, y: a.cy };
+            p1 = { x: gutterX, y: a.cy };
+            p2 = { x: gutterX, y: b.cy };
+            p3 = { x: b.right, y: b.cy };
+          } else {
+            const goingDown = b.cy >= a.cy;
+            const x1 = a.cx + offset;
+            const y1 = goingDown ? a.bottom : a.top;
+            const x2 = b.cx + offset;
+            const y2 = goingDown ? b.top : b.bottom;
+            const bend = (goingDown ? 1 : -1) * Math.max(12, Math.abs(y2 - y1) * 0.45);
+            p0 = { x: x1, y: y1 };
+            p1 = { x: x1, y: y1 + bend };
+            p2 = { x: x2, y: y2 - bend };
+            p3 = { x: x2, y: y2 };
+          }
         } else {
           const leftToRight = b.cx >= a.cx;
           const x1 = leftToRight ? a.right : a.left;
           const y1 = a.cy + offset;
           const x2 = leftToRight ? b.left : b.right;
           const y2 = b.cy + offset;
-          const dx = Math.max(32, Math.abs(x2 - x1) * 0.45);
-          const c1x = leftToRight ? x1 + dx : x1 - dx;
-          const c2x = leftToRight ? x2 - dx : x2 + dx;
-          d = `M ${x1} ${y1} C ${c1x} ${y1}, ${c2x} ${y2}, ${x2} ${y2}`;
-          lx = (x1 + x2) / 2;
-          ly = (y1 + y2) / 2;
+          const dx = Math.max(28, Math.abs(x2 - x1) * 0.45);
+          p0 = { x: x1, y: y1 };
+          p1 = { x: leftToRight ? x1 + dx : x1 - dx, y: y1 };
+          p2 = { x: leftToRight ? x2 - dx : x2 + dx, y: y2 };
+          p3 = { x: x2, y: y2 };
         }
 
+        const d = `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`;
         const edgeStatus = String(e.status || 'normal').toLowerCase();
         const isRisk = edgeStatus === 'risk' || edgeStatus === 'defect';
+
         const g = document.createElementNS(svgNS, 'g');
         g.setAttribute('class', `edge-group ${edgeStatus}`);
 
@@ -1583,45 +1947,71 @@
         path.setAttribute('marker-end', isRisk ? 'url(#arrow-risk)' : 'url(#arrow-default)');
         g.appendChild(path);
 
+        let labelGroup = null;
         if (e.label) {
           const shortLabel = e.label.length > 22 ? e.label.slice(0, 21) + '…' : e.label;
-          const textLen = Math.max(36, shortLabel.length * 6.2 + 12);
+          const w = Math.max(36, shortLabel.length * 6.2 + 12);
+          const h = 18;
+
+          // Pick collision-free position along the curve
+          let bestPt = cubicPoint(p0, p1, p2, p3, 0.5);
+          let bestScore = Infinity;
+          for (const t of [0.5, 0.38, 0.62]) {
+            const basePt = cubicPoint(p0, p1, p2, p3, t);
+            for (const dy of [0, -18, 18, -32, 32]) {
+              const cand = { x: basePt.x - w / 2, y: basePt.y + dy - h / 2, w, h };
+              let score = Math.abs(dy) * 0.1 + Math.abs(t - 0.5) * 4;
+              for (const cr of cardRects) if (rectsOverlap(cand, cr, 1)) score += 100;
+              for (const lr of placedLabels) if (rectsOverlap(cand, lr, 2)) score += 50;
+              if (score < bestScore) {
+                bestScore = score;
+                bestPt = { x: basePt.x, y: basePt.y + dy };
+              }
+            }
+          }
+          placedLabels.push({ x: bestPt.x - w / 2, y: bestPt.y - h / 2, w, h });
+
+          labelGroup = document.createElementNS(svgNS, 'g');
           const bg = document.createElementNS(svgNS, 'rect');
           bg.setAttribute('class', 'edge-label-bg');
-          bg.setAttribute('x', String(lx - textLen / 2));
-          bg.setAttribute('y', String(ly - 9));
-          bg.setAttribute('width', String(textLen));
-          bg.setAttribute('height', '18');
+          bg.setAttribute('x', String(bestPt.x - w / 2));
+          bg.setAttribute('y', String(bestPt.y - h / 2));
+          bg.setAttribute('width', String(w));
+          bg.setAttribute('height', String(h));
           bg.setAttribute('rx', '3');
-          g.appendChild(bg);
+          labelGroup.appendChild(bg);
 
           const txt = document.createElementNS(svgNS, 'text');
           txt.setAttribute('class', 'edge-label-text');
-          txt.setAttribute('x', String(lx));
-          txt.setAttribute('y', String(ly));
+          txt.setAttribute('x', String(bestPt.x));
+          txt.setAttribute('y', String(bestPt.y));
           txt.textContent = shortLabel;
-          g.appendChild(txt);
+          labelGroup.appendChild(txt);
+          g.appendChild(labelGroup);
         }
 
-        edgeSvg.appendChild(g);
-        edgeGroupRefs.push({ edge: e, group: g, path, isRisk });
+        currentEdgeSvg.appendChild(g);
+        edgeGroupRefs.push({ edge: e, group: g, path, labelGroup, isRisk });
       }
       updateTopologyHighlights();
     }
 
     function updateTopologyHighlights() {
+      const activeMap = getActiveMap();
+      const mapNodeById = new Map(activeMap.nodes.map((n) => [n.id, n]));
       const sel = state.selectedNodeId;
       const connected = new Set();
       if (sel) {
         connected.add(sel);
-        for (const e of edges) {
+        for (const e of activeMap.edges) {
           if (e.from === sel) connected.add(e.to);
           if (e.to === sel) connected.add(e.from);
         }
       }
 
       for (const [id, card] of nodeCardMap) {
-        const node = nodeById.get(id);
+        const node = mapNodeById.get(id);
+        if (!node) continue;
         const norm = statusNorm(node.status);
         const matchesFilter = state.nodeFilter === 'all'
           || (state.nodeFilter === 'verified' && (norm === 'verified' || norm === 'core' || norm === 'boundary'))
@@ -1641,6 +2031,10 @@
         ref.group.classList.toggle('dimmed', Boolean(sel && !active));
         ref.path.classList.toggle('highlighted', Boolean(active));
         ref.path.classList.toggle('dimmed', Boolean(sel && !active));
+        if (ref.labelGroup) {
+          // Hide non-active edge labels completely when a node is selected to eliminate visual clutter
+          ref.labelGroup.style.display = sel && !active ? 'none' : '';
+        }
         if (active) {
           ref.path.setAttribute('marker-end', ref.isRisk ? 'url(#arrow-risk)' : 'url(#arrow-accent)');
         } else {
@@ -1652,6 +2046,11 @@
     // === VIEW 2: WORKFLOW WALKTHROUGH ===
     const workflowSection = el('section', { class: 'view-section', id: 'view-workflow' });
     viewContainers.set('workflow', workflowSection);
+
+    function nodeLabel(id) {
+      const entry = globalNodeById.get(id);
+      return entry ? entry.node.title || id : id;
+    }
 
     function renderWorkflows() {
       workflowSection.textContent = '';
@@ -1672,7 +2071,7 @@
             state.stepIndex = -1;
             renderWorkflows();
           },
-        }, item.title || `Workflow ${idx + 1}`)
+        }, `${item.title || `Workflow ${idx + 1}`} (${(item.steps || []).length})`)
       ));
 
       const prevBtn = el('button', {
@@ -1722,11 +2121,8 @@
         workflowSection.appendChild(el('p', { class: 'thesis', style: 'margin-bottom: 12px;', text: wf.summary }));
       }
 
-      // Rail
       const rail = el('div', { class: 'workflow-rail' });
       steps.forEach((step, idx) => {
-        const fromTitle = (nodeById.get(step.from) || {}).title || step.from;
-        const toTitle = (nodeById.get(step.to) || {}).title || step.to;
         const isRisk = statusNorm(step.status) === 'defect';
         const isActive = state.stepIndex === idx;
         if (idx > 0) rail.appendChild(el('span', { class: 'rail-arrow', text: '→' }));
@@ -1737,19 +2133,17 @@
             state.stepIndex = idx;
             renderWorkflows();
           },
-        }, `${String(idx + 1).padStart(2, '0')} ${fromTitle} → ${toTitle}`));
+        }, `${String(idx + 1).padStart(2, '0')} ${nodeLabel(step.from)} → ${nodeLabel(step.to)}`));
       });
       workflowSection.appendChild(rail);
 
-      // Step cards
       const stack = el('div', { class: 'steps-stack' });
       steps.forEach((step, idx) => {
         const norm = statusNorm(step.status);
-        const fromTitle = (nodeById.get(step.from) || {}).title || step.from;
-        const toTitle = (nodeById.get(step.to) || {}).title || step.to;
         const isActive = state.stepIndex === idx;
         const isDimmed = state.stepIndex >= 0 && state.stepIndex !== idx;
         const failClass = norm === 'defect' ? 'failure-risk' : (norm === 'measure' ? 'failure-warn' : '');
+        const locateTarget = globalNodeById.get(step.to) || globalNodeById.get(step.from);
 
         stack.appendChild(el('article', {
           class: `step-card status-border-${norm} ${isActive ? 'active' : ''} ${isDimmed ? 'dimmed' : ''}`,
@@ -1761,12 +2155,23 @@
           el('div', { class: 'step-head' }, [
             el('div', { class: 'step-hop' }, [
               el('span', { class: 'step-index', text: String(idx + 1).padStart(2, '0') }),
-              el('span', { class: 'step-route', text: `${fromTitle} → ${toTitle}` }),
+              el('span', { class: 'step-route', text: `${nodeLabel(step.from)} → ${nodeLabel(step.to)}` }),
               step.operation ? el('span', { class: 'step-op', text: `// ${step.operation}` }) : null,
             ]),
             el('div', { class: 'chip-list' }, [
               step.location ? el('span', { class: 'code-chip', text: step.location }) : null,
               statusBadge(step.status, step.statusLabel),
+              locateTarget
+                ? el('button', {
+                    type: 'button',
+                    class: 'btn',
+                    style: 'height: 24px; padding: 0 7px; font-size: 10.5px;',
+                    onClick: (ev) => {
+                      ev.stopPropagation();
+                      openMap(locateTarget.mapId, locateTarget.node.id);
+                    },
+                  }, ui.locateOnMap)
+                : null,
             ]),
           ]),
           el('div', { class: 'step-grid' }, [
@@ -1951,19 +2356,13 @@
     root.appendChild(workflowSection);
     root.appendChild(ledgerSection);
 
-    renderInspector();
+    renderTopologyView();
     renderWorkflows();
     renderLedger();
 
-    // Redraw SVG connectors reliably across layout/resize/font shifts
-    const scheduleDraw = () => requestAnimationFrame(() => drawEdges());
-    scheduleDraw();
-    window.addEventListener('resize', scheduleDraw);
-    if (typeof ResizeObserver !== 'undefined') {
-      new ResizeObserver(scheduleDraw).observe(topologyStage);
-    }
+    window.addEventListener('resize', () => requestAnimationFrame(drawEdges));
     if (document.fonts && document.fonts.ready) {
-      document.fonts.ready.then(scheduleDraw);
+      document.fonts.ready.then(() => requestAnimationFrame(drawEdges));
     }
 
     // Keyboard shortcuts
@@ -1972,7 +2371,10 @@
       if (e.key === '1') setActiveTab('topology');
       else if (e.key === '2') setActiveTab('workflow');
       else if (e.key === '3') setActiveTab('ledger');
-      else if (state.tab === 'workflow' && workflows.length) {
+      else if (state.tab === 'topology' && (e.key === '0' || e.key === 'Backspace') && maps.length > 1 && state.mapId !== maps[0].id) {
+        e.preventDefault();
+        openMap(maps[0].id);
+      } else if (state.tab === 'workflow' && workflows.length) {
         const steps = workflows[state.workflowIndex].steps || [];
         if (!steps.length) return;
         if (e.key === 'ArrowRight') {

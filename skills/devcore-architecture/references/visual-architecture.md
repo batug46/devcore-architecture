@@ -29,16 +29,25 @@ If the user asks to skip questions and assume sensible defaults, state those ass
 - **Universal syntax safety:** Use only `flowchart LR`, `flowchart TD`, or `sequenceDiagram`. Quote every node label containing parentheses, slashes, colons, or punctuation (for example, `api["HTTP API (Auth + Tenant Check)"]`). Never use HTML tags (`<br/>`, `<b>`) in labels.
 - **Evidence honesty:** Use solid arrows (`-->`) for verified or chosen design paths and dashed arrows (`-.->`) for unverified (`Insufficient evidence`), asynchronous, or failure/dead-letter paths. Never invent load figures or maturity scores.
 
-## 4. Standalone HTML JSON contract (`#arch-data`)
+## 4. Standalone HTML JSON contract (`#arch-data`) and depth scaling
 
-Populate `<script id="arch-data" type="application/json">` in the user's language (override `ui` labels to match the user's language; omit `ui` for English defaults). Keep `stats` strictly factual (counts of inspected workflows, components, or findings—never invented scores).
+- **Depth scaling (do not flatten large systems into 5–7 vague boxes):**
+  - For a **small or single-flow scope**, one overview map (`6–12` nodes) plus `1–2` workflows (`4–8` steps) is sufficient.
+  - For **medium/large codebases or full greenfield application designs**, populate **`maps[]` with multi-level drill-down**:
+    1. `maps[0]` (`System Overview`): `6–12` top-level subsystems, trust boundaries, data stores, and external integrations—in Review mode, account for the complete live subsystem inventory (from [scan-codebase.mjs](../scripts/scan-codebase.mjs) when available, grouping related modules cleanly if 12+ domains exist so no active domain disappears), with complex subsystem nodes setting `"drilldownMapId": "<subsystem-map-id>"` (and optional `"workflowId"`).
+    2. `maps[1..N]` (`2–6+` Subsystem Detail Maps, scaling with the inspected critical domains): each detail map unpacks that subsystem's internal stages end to end (`6–12` granular nodes per map: entrypoints, auth/policy guards, domain services, DB tables/RPCs/constraints, queues/DLQs, external clients).
+    3. `workflows[]` (`2–5+` multi-stage workflows, `5–14` concrete stages each): trace every material hop from trigger through validation, state writes, async handoffs, and failure/retry/recovery behavior.
+  - Keep edge labels short (`<= 20` chars) so SVG connectors stay crisp. Single-map top-level `lanes`/`nodes`/`edges` also remains supported for small single-flow reports.
+
+Populate `<script id="arch-data" type="application/json">` in the user's language (override `ui` labels to match the user's language; omit `ui` for English defaults). Keep `stats` strictly factual (counts of maps, components, workflows, or findings—never invented scores).
 
 ```json
 {
   "mode": "review | design",
   "ui": {
     "modeReview": "Localized header tag (optional)",
-    "tabTopology": "Localized tab 1 label (optional)"
+    "overviewMap": "Localized overview map title (optional)",
+    "drillDown": "Localized drill-down badge (optional)"
   },
   "meta": {
     "title": "Short system title",
@@ -47,28 +56,39 @@ Populate `<script id="arch-data" type="application/json">` in the user's languag
     "revision": "git sha or greenfield stage",
     "date": "YYYY-MM-DD"
   },
-  "stats": [{ "value": "4", "label": "Factual count label" }],
-  "lanes": [{ "id": "ingress", "title": "Trust / Runtime Zone", "boundaryNote": "Short boundary rule" }],
-  "nodes": [
+  "stats": [{ "value": "3", "label": "Factual count label" }],
+  "maps": [
     {
-      "id": "api",
-      "lane": "ingress",
-      "kind": "HTTP API | WORKER | DB | BROKER | CACHE | EXTERNAL",
-      "title": "Component name",
-      "status": "review: verified|defect|measure|unverified ; design: core|boundary|assumed",
-      "statusLabel": "Localized badge text (e.g. Verified in code / Kodda doğrulandı)",
-      "summary": "One concise responsibility line",
-      "boundary": "Auth, data, or durability boundary enforced here",
-      "locations": ["path/file.ext:12 (review) or concise invariant/contract (design)"],
-      "notes": ["Linked risk, measurement needed, or design trade-off"]
+      "id": "overview",
+      "title": "System Overview",
+      "summary": "Bird's-eye trust boundaries; click a subsystem to drill down.",
+      "workflowId": "optional-default-workflow-id",
+      "lanes": [{ "id": "ingress", "title": "Trust / Runtime Zone", "boundaryNote": "Short boundary rule" }],
+      "nodes": [
+        {
+          "id": "billing_sub",
+          "lane": "ingress",
+          "kind": "SUBSYSTEM | HTTP API | WORKER | DB | BROKER | CACHE | EXTERNAL",
+          "title": "Component or subsystem name",
+          "status": "review: verified|defect|measure|unverified ; design: core|boundary|assumed",
+          "statusLabel": "Localized badge text (e.g. Verified in code / Kodda doğrulandı)",
+          "summary": "One concise responsibility line",
+          "boundary": "Auth, data, or durability boundary enforced here",
+          "locations": ["path/file.ext:12 (review) or concise invariant/contract (design)"],
+          "drilldownMapId": "billing-detail (optional; must match an id in maps[])",
+          "workflowId": "wf-1 (optional; jumps to workflow tab)",
+          "notes": ["Linked risk, measurement needed, or design trade-off"]
+        }
+      ],
+      "edges": [
+        { "from": "billing_sub", "to": "db", "label": "SQL TX", "status": "normal | risk | async | unverified" }
+      ]
     }
-  ],
-  "edges": [
-    { "from": "api", "to": "db", "label": "SQL TX", "status": "normal | risk | async | unverified" }
   ],
   "workflows": [
     {
       "id": "wf-1",
+      "mapId": "billing-detail (optional)",
       "title": "Critical workflow title",
       "summary": "One-sentence workflow goal",
       "steps": [
