@@ -5,23 +5,36 @@ Use this guide when the user wants a visual architecture blueprint for a new pro
 ## 1. Hybrid delivery and read-only contract
 
 - **In-chat Mermaid (default visual aid):** Safe in read-only mode (modifies no files). Include 1–2 concise Mermaid diagrams in chat whenever topology or step-by-step failure flow clarifies a review or design, or when the user asks for a diagram.
-- **Standalone interactive HTML presentation:** Never modify project source files. Write a single standalone `.html` file (such as `architecture-blueprint.html` or `architecture-xray.html`) only when the user explicitly requests a visual presentation / HTML report or accepts a brief offer at the end of a review or design. If the output path sits inside a git repository, remind the user not to commit private review reports unintentionally.
+- **Standalone interactive HTML presentation:** Never modify project source files while generating a review or an unapproved blueprint. Write a single standalone `.html` file (such as `architecture-blueprint.html` or `architecture-xray.html`) only when the user explicitly requests a visual presentation / HTML report or accepts a brief offer at the end of a review or design. If the output path sits inside a git repository, remind the user not to commit private review reports unintentionally.
 - **Template-first rule:** Always build the HTML presentation by copying [architecture-report-template.html](../assets/architecture-report-template.html) verbatim and replacing only `<title>` and the JSON object inside `<script id="arch-data" type="application/json">...</script>`. Never hand-code replacement HTML/CSS/JS from scratch, never add external `http://` or `https://` CDNs, fonts, or scripts, and escape any literal `</script>` sequence inside JSON strings as `<\/script>`.
 
-## 2. Greenfield discovery interview (Design mode)
+## 2. Greenfield and pre-coding discovery interview (Design mode)
 
-When a user is starting a new project and asks for a system architecture or visual blueprint without supplying the constraints that determine the architecture, ask **one concise round of 3–5 high-leverage, stack-neutral questions** before drawing the blueprint. Skip any question the user already answered, and never ask trivial style questions.
+When a user is starting a new project or asking to build/code an application from scratch without supplying the constraints that determine the system and language stack, ask **one sharp round of 3–5 high-leverage, decision-reversing questions** before drawing blueprints or generating application code. Tailor concrete examples to the user's domain (never paste robotic generic boilerplate), skip any question already answered, and never ask trivial style questions.
 
 Cover only the missing decision-reversing areas:
-1. **Core workflow and non-negotiable invariant:** What are the 1–2 critical actions and which failure must never happen (for example, duplicate charges, overlapping bookings, cross-tenant data leaks, or lost orders)?
-2. **Data ownership and trust boundaries:** Is data single-user, team/multi-tenant, or public? Are there role tiers, sensitive/regulated records, or external webhooks/APIs? (Phrase isolation universally—application guards, ORM/query filters, or database row-level security—rather than assuming one vendor unless the user named it.)
-3. **Latency, async work, and client sync:** Which actions require an immediate response versus durable background execution (imports, PDFs, notifications, AI, billing), and is live push or offline editing required?
-4. **Team capacity, budget, and downtime tolerance:** How many engineers will build and operate the system, what is the rough infrastructure budget, and how much maintenance/outage downtime is tolerable?
-5. **Workload shape and 6–12 month growth vector:** Read-heavy, write-heavy, spiky bursts, or large payloads—and where is the first realistic scaling pressure expected?
+1. **Core business flow and unbreakable invariant:** What are the 1–2 value-creating actions, and which failure must remain impossible even under crashes, retries, or simultaneous requests (for example, double charges, negative inventory, overlapping bookings, duplicate invoices, or cross-tenant leaks)?
+2. **Data ownership, trust boundaries, and external world:** Is data single-user, multi-tenant/role-tiered, or public? Are there sensitive/regulated records, inbound webhooks, or slow/unreliable third-party APIs (payments, e-invoicing, carriers, AI providers)? (Phrase isolation universally—application guards, ORM/query filters, or database row-level security—rather than assuming one vendor unless named.)
+3. **Target platforms and compute/workload shape (decides language fit):** Which client surfaces are needed (web, native/cross-platform mobile with offline queue or GPS/push, desktop, API-only), and is the backend workload predominantly network/DB I/O, heavy CPU/data/AI processing, or stateful real-time bidirectional sync?
+4. **Immediate latency vs. durable background execution:** Which actions must return immediately (`<200–300 ms`) versus finish reliably even if the user closes the tab or an external API times out (bulk imports, PDFs, payouts, e-invoices, notifications, AI jobs)?
+5. **Team language mastery, operational budget, and 6–12 month growth threshold:** How many engineers will build and maintain this at 03:00 AM, what languages does the team already know well (or want to avoid), what is the hosting budget and downtime tolerance, and where is the first realistic volume bottleneck?
 
 If the user asks to skip questions and assume sensible defaults, state those assumptions explicitly and generate the blueprint immediately.
 
-## 3. In-chat Mermaid quality rules
+## 3. Project language and runtime flow (Design & pre-coding mode)
+
+Whenever designing a new system or preparing a pre-coding blueprint before building an app from scratch, present a clear, **non-superficial Project Language & Runtime Flow** in both chat (Mermaid + concise architectural breakdown) and the standalone HTML blueprint (`maps[0]` + `languageFlow` tab) when HTML is requested or accepted.
+
+- **Anti-superficiality rule:** Never write generic textbook blurbs ("TypeScript is popular", "Go is fast", "Postgres stores data"). Tie every language choice directly to the user's workload, invariants, and team constraints, and explicitly justify why *fewer* languages were chosen when one runtime covers multiple tiers cleanly (avoiding polyglot deployment, debugging, and type-drift overhead).
+- **In-chat Mermaid language flow (`4–9` nodes):** Use `flowchart LR` or `flowchart TD`. Every node must name **`Tier: Language (Runtime/Framework — Core Role)`** (quoted cleanly), and every edge must name **`Transport + Contract`** (for example, `-->|"HTTPS JSON (OpenAPI Client)"|`, `-->|"Parameterized SQL (ACID TX)"|`, `-->|"Outbox / AMQP + Idempotency Key"|`).
+- **Substantive per-language breakdown (4 tight points per language tier):**
+  1. **Ownership & forbidden logic:** What state, rules, or execution strictly belong in this language—and what must never live there (for example, client UI never computes authoritative totals or enforces tenant isolation).
+  2. **Workload fit & trade-off vs. alternative:** Concrete reason this language fits this tier (concurrency/memory model, type safety, mobile/offline SDK, ecosystem) and the honest trade-off compared to the main alternative.
+  3. **Cross-language contract & type safety:** How schemas, DTOs, auth claims, and errors cross cleanly between neighboring languages without drift (OpenAPI/Protobuf codegen, shared workspace types, versioned SQL migrations).
+  4. **Critical guardrail:** The non-negotiable safety, concurrency, or reliability rule enforced in this language tier.
+- **Pre-coding confirmation gate:** When the user asked to build/code a new application from scratch, conclude the blueprint with a clear one-line confirmation step (*"If you approve this language flow and system architecture, we can begin coding along these boundaries—or I can first generate the interactive offline HTML blueprint."*). Once the user confirms and asks to start coding, proceed to implementation strictly adhering to the approved language tiers, forbidden-logic boundaries, cross-language contracts, and database/concurrency invariants.
+
+## 4. In-chat Mermaid quality rules
 
 - **Keep diagrams readable (8–12 nodes max per diagram):** Never dump an entire codebase into one spaghetti chart. Use at most **2 focused diagrams**:
   1. **System & trust boundaries (`flowchart LR` or `flowchart TD`):** Group nodes with `subgraph` by runtime or trust boundary (Client/Edge, Ingress/Auth, Application, Durable State, External).
@@ -29,18 +42,19 @@ If the user asks to skip questions and assume sensible defaults, state those ass
 - **Universal syntax safety:** Use only `flowchart LR`, `flowchart TD`, or `sequenceDiagram`. Quote every node label containing parentheses, slashes, colons, or punctuation (for example, `api["HTTP API (Auth + Tenant Check)"]`). Never use HTML tags (`<br/>`, `<b>`) in labels.
 - **Evidence honesty:** Use solid arrows (`-->`) for verified or chosen design paths and dashed arrows (`-.->`) for unverified (`Insufficient evidence`), asynchronous, or failure/dead-letter paths. Never invent load figures or maturity scores.
 
-## 4. Standalone HTML JSON contract (`#arch-data`) and depth scaling
+## 5. Standalone HTML JSON contract (`#arch-data`) and depth scaling
 
 - **Depth scaling (do not flatten large systems into 5–7 vague boxes):**
   - Keep **in-chat Mermaid** concise (`8–12` nodes max per diagram) so chat remains scannable, while letting the **standalone Pan & Zoom HTML canvas** represent the real breadth of medium and large systems.
   - For a **small or single-flow scope**, one overview map (`6–12` nodes) plus `1–2` workflows (`4–8` steps) is sufficient.
   - For **medium/large codebases or full greenfield application designs**, populate **`maps[]` with multi-level drill-down** using the wide Pan & Zoom canvas:
-    1. `maps[0]` (`System Overview`): **`10–24` top-level components across `4–7` runtime/trust lanes**—in Review mode, account for the complete live subsystem inventory (from [scan-codebase.mjs](../scripts/scan-codebase.mjs) when available) covering ingress/auth, every active domain/subsystem, data stores/schemas, workers/queues/cron, and external integrations. Dense lanes (`6+` nodes, or set optional `"columns": 2` / `3` on a lane) automatically expand into multi-column grids so large maps stay spacious and never become narrow vertical towers. Set `"drilldownMapId": "<subsystem-map-id>"` (and optional `"workflowId"`) on complex subsystems.
+    1. `maps[0]` (`System Overview` in Review mode, or **`Language & Runtime Flow`** in Design / pre-coding blueprints): **`10–24` top-level components across `4–7` runtime/trust lanes** (or `4–12` crisp language/runtime nodes in a Design `00 Language & Runtime Flow` map that drill down into `01 Full System Architecture` and subsystem detail maps)—in Review mode, account for the complete live subsystem inventory (from [scan-codebase.mjs](../scripts/scan-codebase.mjs) when available). Dense lanes (`6+` nodes, or set optional `"columns": 2` / `3` on a lane) automatically expand into multi-column grids so large maps stay spacious and never become narrow vertical towers. Set `"drilldownMapId": "<subsystem-map-id>"` (and optional `"workflowId"`) on complex subsystems.
     2. `maps[1..N]` (**`3–8+` Subsystem Detail Maps**, scaling proportionally with the inspected critical domains): each detail map unpacks that subsystem's internal architecture end to end (`8–18` granular nodes per map: concrete routes/actions/controllers, auth/RBAC guards, services, specific DB tables/RLS policies/`SECURITY DEFINER` RPCs, exchanges/queues/DLQs, external API clients), allowing large multi-module reports to present **`40–100+` concrete, `file:line`-backed components** cleanly across drill-down layers.
     3. `workflows[]` (`3–6+` multi-stage workflows, `6–14` concrete stages each): trace every material hop from trigger through validation, state writes, async handoffs, and failure/retry/recovery behavior.
+    4. `languageFlow` (Design / pre-coding blueprints): populate top-level `"languageFlow"` (`title`, `summary`, `polyglotRationale`, `layers[]`, `contracts[]`) to activate the dedicated **`Language & Stack Flow`** interactive dossier tab alongside the Pan & Zoom canvas.
   - Keep edge labels short (`<= 20` chars) so SVG connectors stay crisp. Single-map top-level `lanes`/`nodes`/`edges` also remains supported for small single-flow reports.
 
-Populate `<script id="arch-data" type="application/json">` in the user's language (override `ui` labels—including optional `searchPlaceholder`, `fitView`, `fullscreen`, `exitFullscreen`, `toggleInspector`—to match the user's language; omit `ui` for English defaults). Keep `stats` strictly factual (counts of maps, components, workflows, or findings—never invented scores).
+Populate `<script id="arch-data" type="application/json">` in the user's language (override `ui` labels—including optional `tabLanguages`, `searchPlaceholder`, `fitView`, `fullscreen`, `exitFullscreen`, `toggleInspector`—to match the user's language; omit `ui` for English defaults). Keep `stats` strictly factual (counts of maps, components, workflows, or findings—never invented scores).
 
 ```json
 {
@@ -125,6 +139,35 @@ Populate `<script id="arch-data" type="application/json">` in the user's languag
     "keep": ["Decision worth keeping with file:line"],
     "nextSteps": ["Ordered remediation step"],
     "outOfScope": ["Uninspected subsystem or missing runtime evidence"]
+  },
+  "languageFlow": {
+    "title": "Project Language & Runtime Architecture (Design mode)",
+    "summary": "How data, types, and responsibilities flow across languages from user interaction to durable storage.",
+    "polyglotRationale": "Why this exact language combination fits the workload and team—and which extra runtimes were intentionally avoided.",
+    "layers": [
+      {
+        "id": "lang-api",
+        "tier": "CORE API & DOMAIN",
+        "language": "C# 12",
+        "runtime": "ASP.NET Core 9",
+        "nodeId": "optional-node-id-on-map",
+        "responsibility": "Owns authorization, domain state transitions, and outbox writes.",
+        "forbidden": "Never trusts client-computed totals or runs multi-minute exports on request threads.",
+        "whyChosen": "Concrete workload, concurrency, type-safety, and team-mastery justification.",
+        "tradeoff": "Honest trade-off vs. the main alternative language.",
+        "contract": "OpenAPI 3.1 JSON to clients; parameterized ACID SQL transactions to PostgreSQL.",
+        "guardrails": ["Global tenant filter on every query", "Explicit outbound HTTP timeouts + idempotency keys"]
+      }
+    ],
+    "contracts": [
+      {
+        "from": "Dart (Flutter Mobile)",
+        "to": "C# 12 (.NET 9 API)",
+        "protocol": "HTTPS REST / JSON + Bearer JWT",
+        "typeSafety": "Generated typed client from OpenAPI 3.1 spec in CI",
+        "failureRule": "Client attaches UUID operationId for offline replay; server deduplicates idempotently"
+      }
+    ]
   },
   "design": {
     "invariants": ["Non-negotiable rule and exact enforcement boundary"],

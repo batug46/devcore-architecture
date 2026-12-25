@@ -1181,6 +1181,138 @@
       color: var(--warn);
     }
 
+    /* Language & Stack Flow View */
+    .lang-stack-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .lang-rationale {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(88, 166, 255, 0.3);
+      background: var(--accent-soft);
+      font-size: 13px;
+      color: var(--fg);
+    }
+
+    .lang-rationale-label {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 650;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+
+    .lang-pipeline {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--panel);
+    }
+
+    .lang-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: var(--radius-sm);
+      background: var(--card);
+      color: var(--fg);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: border-color 120ms ease, background 120ms ease;
+    }
+    .lang-pill:hover { border-color: var(--accent); background: var(--card-hover); }
+    .lang-pill-tier { color: var(--fg-subtle); font-size: 10px; text-transform: uppercase; }
+    .lang-pill-name { color: var(--accent); font-weight: 650; }
+    .lang-pill-rt { color: var(--fg-muted); font-size: 11px; }
+
+    .lang-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .lang-card {
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--accent);
+      border-radius: var(--radius);
+      background: var(--panel);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+    .lang-card.highlighted {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent);
+    }
+
+    .lang-card-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .lang-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 8px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(88, 166, 255, 0.4);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .lang-block {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .lang-forbidden {
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(210, 153, 34, 0.32);
+      background: var(--warn-soft);
+      font-size: 12.5px;
+      color: var(--fg);
+    }
+    .lang-forbidden strong {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      text-transform: uppercase;
+      color: var(--warn);
+      margin-right: 4px;
+    }
+
+    .lang-tradeoff {
+      font-size: 12.5px;
+      color: var(--fg-muted);
+      padding-left: 10px;
+      border-left: 2px solid var(--border-strong);
+    }
+
     .error-banner {
       border: 1px solid var(--risk);
       background: var(--risk-soft);
@@ -1205,7 +1337,7 @@
 
     @media (max-width: 960px) {
       .app { padding: 14px 14px 36px; }
-      .step-grid, .finding-meta, .two-col, .three-col { grid-template-columns: 1fr; }
+      .step-grid, .finding-meta, .two-col, .three-col, .lang-grid { grid-template-columns: 1fr; }
       .kbd-hint { display: none; }
     }
 
@@ -1472,9 +1604,23 @@
       locateOnMap: 'Locate on Map →',
       clearSelection: 'Show All Edges',
       tabTopology: 'Topology & Boundaries',
+      tabLanguages: 'Language & Stack Flow',
       tabWorkflow: 'Workflow Walkthrough',
       tabLedgerReview: 'Findings & Roadmap',
       tabLedgerDesign: 'Options, Invariants & Scale',
+      lblPolyglotRationale: 'Stack Strategy & Polyglot Discipline',
+      lblOwnership: 'Owned Responsibilities',
+      lblForbidden: 'Forbidden Here',
+      lblWhyLanguage: 'Why This Language Fits',
+      lblTradeoff: 'Trade-Off vs. Alternative',
+      lblContract: 'Cross-Language Contract & Type Safety',
+      lblGuardrails: 'Non-Negotiable Guardrails',
+      secLanguageContracts: 'Cross-Language Boundary & Contract Matrix',
+      colFromLang: 'From Tier / Language',
+      colToLang: 'To Tier / Language',
+      colProtocol: 'Protocol & Transport',
+      colTypeSafety: 'Schema & Type Safety',
+      colFailureRule: 'Timeout, Retry & Failure Rule',
       themeDark: 'DARK',
       themeLight: 'LIGHT',
       printBtn: 'PRINT / PDF',
@@ -1659,11 +1805,17 @@
     ]);
 
     // Tabs
-    const tabDefs = [
-      { id: 'topology', num: '01', label: ui.tabTopology },
-      { id: 'workflow', num: '02', label: ui.tabWorkflow },
-      { id: 'ledger', num: '03', label: mode === 'design' ? ui.tabLedgerDesign : ui.tabLedgerReview },
+    const languageFlow = data.languageFlow && Array.isArray(data.languageFlow.layers) && data.languageFlow.layers.length > 0
+      ? data.languageFlow
+      : null;
+
+    const rawTabDefs = [
+      { id: 'topology', label: ui.tabTopology },
+      ...(languageFlow ? [{ id: 'languages', label: ui.tabLanguages }] : []),
+      { id: 'workflow', label: ui.tabWorkflow },
+      { id: 'ledger', label: mode === 'design' ? ui.tabLedgerDesign : ui.tabLedgerReview },
     ];
+    const tabDefs = rawTabDefs.map((t, idx) => ({ ...t, num: String(idx + 1).padStart(2, '0') }));
     const tabButtons = new Map();
     const viewContainers = new Map();
 
@@ -2654,6 +2806,143 @@
       }
     }
 
+    // === VIEW: LANGUAGE & STACK FLOW (when languageFlow is present) ===
+    const languagesSection = el('section', { class: 'view-section', id: 'view-languages' });
+    if (languageFlow) viewContainers.set('languages', languagesSection);
+
+    function renderLanguageFlow() {
+      if (!languageFlow) return;
+      languagesSection.textContent = '';
+      const wrap = el('div', { class: 'lang-stack-wrap' });
+      const cardRefs = new Map();
+
+      // Header & polyglot rationale
+      wrap.appendChild(el('div', { class: 'panel-box' }, [
+        el('h2', { class: 'panel-title', text: languageFlow.title || ui.tabLanguages }),
+        languageFlow.summary ? el('p', { class: 'inspector-text', text: languageFlow.summary }) : null,
+        languageFlow.polyglotRationale
+          ? el('div', { class: 'lang-rationale' }, [
+              el('div', { class: 'lang-rationale-label', text: ui.lblPolyglotRationale }),
+              el('div', { text: languageFlow.polyglotRationale }),
+            ])
+          : null,
+      ]));
+
+      // Interactive language flow pipeline
+      const pipeline = el('div', { class: 'lang-pipeline' });
+      languageFlow.layers.forEach((layer, idx) => {
+        if (idx > 0) pipeline.appendChild(el('span', { class: 'rail-arrow', text: '→' }));
+        pipeline.appendChild(el('button', {
+          type: 'button',
+          class: 'lang-pill',
+          onClick: () => {
+            const targetCard = cardRefs.get(layer.id || idx);
+            for (const c of cardRefs.values()) c.classList.remove('highlighted');
+            if (targetCard) {
+              targetCard.classList.add('highlighted');
+              if (typeof targetCard.scrollIntoView === 'function') {
+                targetCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+              }
+            }
+          },
+        }, [
+          el('span', { class: 'lang-pill-tier', text: layer.tier || `Layer ${idx + 1}` }),
+          el('span', { class: 'lang-pill-name', text: layer.language || '' }),
+          layer.runtime ? el('span', { class: 'lang-pill-rt', text: `(${layer.runtime})` }) : null,
+        ]));
+      });
+      wrap.appendChild(pipeline);
+
+      // Deep per-language dossier cards
+      const grid = el('div', { class: 'lang-grid' });
+      languageFlow.layers.forEach((layer, idx) => {
+        const locateTarget = layer.nodeId ? globalNodeById.get(layer.nodeId) : null;
+        const card = el('article', { class: 'lang-card' }, [
+          el('div', { class: 'lang-card-head' }, [
+            el('div', {}, [
+              el('div', { class: 'node-kind', text: layer.tier || `TIER ${idx + 1}` }),
+              el('div', { class: 'chip-list', style: 'margin-top:6px; align-items:center;' }, [
+                el('span', { class: 'lang-badge', text: layer.language || '' }),
+                layer.runtime ? el('span', { class: 'meta-chip', text: layer.runtime }) : null,
+              ]),
+            ]),
+            locateTarget
+              ? el('button', {
+                  type: 'button',
+                  class: 'btn',
+                  onClick: () => openMap(locateTarget.mapId, locateTarget.node.id, true),
+                }, ui.locateOnMap)
+              : null,
+          ]),
+          el('div', { class: 'lang-block' }, [
+            el('div', { class: 'inspector-block-title', text: ui.lblOwnership }),
+            el('p', { class: 'inspector-text', text: layer.responsibility || '' }),
+            layer.forbidden
+              ? el('div', { class: 'lang-forbidden' }, [
+                  el('strong', { text: `${ui.lblForbidden}:` }),
+                  layer.forbidden,
+                ])
+              : null,
+          ]),
+          el('div', { class: 'lang-block' }, [
+            el('div', { class: 'inspector-block-title', text: ui.lblWhyLanguage }),
+            el('p', { class: 'inspector-text', text: layer.whyChosen || '' }),
+            layer.tradeoff
+              ? el('div', { class: 'lang-tradeoff' }, [
+                  el('strong', { text: `${ui.lblTradeoff}: ` }),
+                  layer.tradeoff,
+                ])
+              : null,
+          ]),
+          layer.contract
+            ? el('div', { class: 'lang-block' }, [
+                el('div', { class: 'inspector-block-title', text: ui.lblContract }),
+                el('p', { class: 'inspector-text', text: layer.contract }),
+              ])
+            : null,
+          Array.isArray(layer.guardrails) && layer.guardrails.length
+            ? el('div', { class: 'lang-block' }, [
+                el('div', { class: 'inspector-block-title', text: ui.lblGuardrails }),
+                el('ul', { class: 'mini-list' }, layer.guardrails.map((g) => el('li', { text: g }))),
+              ])
+            : null,
+        ]);
+        cardRefs.set(layer.id || idx, card);
+        grid.appendChild(card);
+      });
+      wrap.appendChild(grid);
+
+      // Cross-Language Contract Matrix
+      if (Array.isArray(languageFlow.contracts) && languageFlow.contracts.length) {
+        const tbl = el('table', {}, [
+          el('thead', {}, [
+            el('tr', {}, [
+              el('th', { text: ui.colFromLang }),
+              el('th', { text: ui.colToLang }),
+              el('th', { text: ui.colProtocol }),
+              el('th', { text: ui.colTypeSafety }),
+              el('th', { text: ui.colFailureRule }),
+            ]),
+          ]),
+          el('tbody', {}, languageFlow.contracts.map((c) =>
+            el('tr', {}, [
+              el('td', {}, [el('strong', { text: c.from || '' })]),
+              el('td', {}, [el('strong', { text: c.to || '' })]),
+              el('td', { class: 'mono', style: 'font-size:11.5px;', text: c.protocol || '' }),
+              el('td', { text: c.typeSafety || '' }),
+              el('td', { text: c.failureRule || '' }),
+            ])
+          )),
+        ]);
+        wrap.appendChild(el('div', { class: 'panel-box' }, [
+          el('h2', { class: 'panel-title', text: ui.secLanguageContracts }),
+          el('div', { class: 'table-wrap' }, [tbl]),
+        ]));
+      }
+
+      languagesSection.appendChild(wrap);
+    }
+
     // === VIEW 2: WORKFLOW WALKTHROUGH ===
     const workflowSection = el('section', { class: 'view-section', id: 'view-workflow' });
     viewContainers.set('workflow', workflowSection);
@@ -2964,10 +3253,12 @@
     root.appendChild(masthead);
     root.appendChild(navBar);
     root.appendChild(topologySection);
+    if (languageFlow) root.appendChild(languagesSection);
     root.appendChild(workflowSection);
     root.appendChild(ledgerSection);
 
     renderTopologyView();
+    renderLanguageFlow();
     renderWorkflows();
     renderLedger();
 
@@ -2979,10 +3270,12 @@
     // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
       if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-      if (e.key === '1') setActiveTab('topology');
-      else if (e.key === '2') setActiveTab('workflow');
-      else if (e.key === '3') setActiveTab('ledger');
-      else if (state.tab === 'topology' && e.key === '/' && currentSearchInput) {
+      const numIdx = Number(e.key) - 1;
+      if (Number.isInteger(numIdx) && numIdx >= 0 && numIdx < tabDefs.length) {
+        setActiveTab(tabDefs[numIdx].id);
+        return;
+      }
+      if (state.tab === 'topology' && e.key === '/' && currentSearchInput) {
         e.preventDefault();
         currentSearchInput.focus();
       } else if (state.tab === 'topology' && (e.key === 'f' || e.key === 'F')) {

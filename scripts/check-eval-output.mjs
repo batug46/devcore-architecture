@@ -169,6 +169,19 @@ function validateHtmlReport(htmlPath, expects, errors) {
         }
       }
     }
+    if (parsed.languageFlow != null) {
+      if (!Array.isArray(parsed.languageFlow.layers) || parsed.languageFlow.layers.length === 0) {
+        errors.push('HTML #arch-data languageFlow must include non-empty layers array.');
+      } else {
+        for (const layer of parsed.languageFlow.layers) {
+          for (const key of ['tier', 'language', 'responsibility', 'whyChosen', 'contract']) {
+            if (!layer[key] || !String(layer[key]).trim()) {
+              errors.push(`HTML #arch-data languageFlow layer "${layer.language || '?'}" missing non-empty ${key}.`);
+            }
+          }
+        }
+      }
+    }
   } catch (error) {
     errors.push(`Invalid JSON in HTML #arch-data: ${error.message}`);
   }

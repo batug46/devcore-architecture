@@ -31,7 +31,7 @@ Use the examples below with `$devcore-architecture` in Codex or `/devcore-archit
 
 - **Review an existing project:** "Trace how an order is created. Show where payment and inventory updates happen, cite the relevant files and lines, and don't change any code."
 - **Visual X-Ray of an existing project:** "Review this repo's architecture without changing source files, show the critical flow as a Mermaid diagram, and generate an offline HTML presentation (`architecture-xray.html`)."
-- **Design a new project (with discovery interview):** "I'm starting a multi-tenant B2B booking and invoicing SaaS in C# / .NET. Ask me the key architectural questions first, then give me a visual system blueprint."
+- **Design a new project (pre-coding discovery + language flow):** "I'm building a multi-tenant field courier tracking and invoicing app from scratch (mobile + web panel). Ask me the key architectural questions first, then show the Project Language & Runtime Flow and system blueprint before we write any code."
 
 DevCore answers in chat and distinguishes what the code verifies, what needs measurement, and where evidence is missing.
 

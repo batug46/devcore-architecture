@@ -1,3 +1,3 @@
 .gitattributes text eol=lf
-skills/devcore-architecture/assets/** linguist-generated
-*.html linguist-generated
+skills/devcore-architecture/assets/*.html linguist-generated=true
+*.html linguist-generated=true
