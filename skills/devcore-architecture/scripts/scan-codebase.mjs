@@ -458,9 +458,12 @@ function extractEntrypoints(rel, ext, cleanText) {
       const method = m[1];
       entries.push({ kind: `Route Registry (${method})`, line: lineNumberAt(cleanText, m.index), isMutation: method !== 'GET' });
     }
-    // Queue consumers
+    // Queue & Kafka stream consumers
     for (const m of cleanText.matchAll(/\.(?:consume|process)\s*\(\s*['"`]([^'"`]+)['"`]/g)) {
       entries.push({ kind: `Queue Consumer (${m[1]})`, line: lineNumberAt(cleanText, m.index), isMutation: true });
+    }
+    for (const m of cleanText.matchAll(/\bconsumer\.(?:run|subscribe)\s*\(/g)) {
+      entries.push({ kind: 'Kafka Consumer', line: lineNumberAt(cleanText, m.index), isMutation: true });
     }
     // Pages API
     if (/(?:^|\/)pages\/api\//.test(lowerRel) && entries.length === 0) {
@@ -482,6 +485,9 @@ function extractEntrypoints(rel, ext, cleanText) {
     for (const m of cleanText.matchAll(/class\s+(\w+)\s*:[^{]*\b(?:BackgroundService|IHostedService|IConsumer<[^>]+>)/g)) {
       entries.push({ kind: `.NET Worker/Consumer (${m[1]})`, line: lineNumberAt(cleanText, m.index), isMutation: true });
     }
+    for (const m of cleanText.matchAll(/\bConsumerBuilder</g)) {
+      entries.push({ kind: '.NET Kafka Consumer', line: lineNumberAt(cleanText, m.index), isMutation: true });
+    }
   } else if (ext === '.go') {
     for (const m of cleanText.matchAll(/\.(HandleFunc|Handle|Get|Post|Put|Patch|Delete|GET|POST|PUT|PATCH|DELETE)\s*\(\s*["'`]([^"'`]+)["'`]/g)) {
       const method = m[1].toUpperCase();
@@ -489,6 +495,9 @@ function extractEntrypoints(rel, ext, cleanText) {
     }
     for (const m of cleanText.matchAll(/\bRegister\w+Server\s*\(/g)) {
       entries.push({ kind: 'Go gRPC Server', line: lineNumberAt(cleanText, m.index), isMutation: true });
+    }
+    for (const m of cleanText.matchAll(/\b(?:ConsumePartition|ReadMessage|PollFetches)\s*\(/g)) {
+      entries.push({ kind: 'Go Kafka Consumer', line: lineNumberAt(cleanText, m.index), isMutation: true });
     }
   } else if (ext === '.py') {
     for (const m of cleanText.matchAll(/@\w+\.(get|post|put|patch|delete|route|websocket)\s*\(\s*['"]([^'"]+)['"]/gi)) {
@@ -502,6 +511,9 @@ function extractEntrypoints(rel, ext, cleanText) {
     }
     for (const m of cleanText.matchAll(/@(?:shared_task|\w+\.task)\b/g)) {
       entries.push({ kind: 'Celery Task', line: lineNumberAt(cleanText, m.index), isMutation: true });
+    }
+    for (const m of cleanText.matchAll(/\b(?:AIOKafkaConsumer|KafkaConsumer)\s*\(/g)) {
+      entries.push({ kind: 'Python Kafka Consumer', line: lineNumberAt(cleanText, m.index), isMutation: true });
     }
   } else if (ext === '.java' || ext === '.kt') {
     for (const m of cleanText.matchAll(/@(GetMapping|PostMapping|PutMapping|PatchMapping|DeleteMapping|RequestMapping)\b/g)) {
@@ -973,6 +985,24 @@ export function scanCodebase(targetDir, options = {}) {
       addHotspot('TOPIC-ROUTING-MASK', rel, lineNumberAt(text, maxLenMatch.index), 'Queue sets `x-max-length` without explicit `x-overflow` policy');
     }
 
+    // Kafka stream risks (auto-commit data loss, weak producer acks)
+    const kafkaAutoCommit = text.match(/(?:enable\.auto\.commit['"\s:=]+true|\bautoCommit\s*:\s*true|\bEnableAutoCommit\s*=\s*true)\b/i);
+    if (kafkaAutoCommit) {
+      addHotspot('KAFKA-STREAM-RISK', rel, lineNumberAt(text, kafkaAutoCommit.index), 'Kafka consumer enables auto-commit, risking offset advancement before durable processing finishes');
+    }
+    if (/\b(?:kafka|producer|sarama|confluent|rdkafka|KafkaTemplate)\b/i.test(text)) {
+      const weakAcks = text.match(/(?:\backs\s*[:=]\s*(?:0|1|['"]0['"]|['"]1['"])|\bRequiredAcks\s*[:=]\s*(?:0|1|\w*\.(?:WaitForLocal|NoResponse))|\bAcks\.(?:Leader|None))\b/);
+      if (weakAcks) {
+        addHotspot('KAFKA-STREAM-RISK', rel, lineNumberAt(text, weakAcks.index), 'Kafka producer uses weak acks (0/1 instead of all/-1 + min.insync.replicas), risking acknowledged record loss on leader failover');
+      }
+    }
+
+    // Redis blocking KEYS scan risk
+    const redisKeys = text.match(/\b(?:redis|cacheClient|valkey)\w*\.(?:keys|Keys|KeysAsync)\s*\(/);
+    if (redisKeys) {
+      addHotspot('REDIS-CACHE-RISK', rel, lineNumberAt(text, redisKeys.index), 'Blocking O(N) Redis KEYS scan on live path; stalls single-threaded Redis event loop');
+    }
+
     // Queue consumer without idempotency or error handling
     const consumeMatch = text.match(/\.(?:consume|basic_consume|BasicConsume)\s*\(|@(?:RabbitListener|KafkaListener)\b/);
     if (consumeMatch) {
@@ -1116,8 +1146,10 @@ export function scanCodebase(targetDir, options = {}) {
     'GUARD-OUTLIER': 1,
     'PRIVILEGED-CLIENT-WRITE': 2,
     'QUEUE-POISON-REQUEUE': 3,
+    'KAFKA-STREAM-RISK': 3,
     'QUORUM-REPLICA-RISK': 4,
     'TOPIC-ROUTING-MASK': 5,
+    'REDIS-CACHE-RISK': 6,
     'WEBHOOK-VERIFY-RISK': 6,
     'RAW-SQL-INTERPOLATION': 7,
     'SQL-DEFINER-RPC-CHECK': 8,

@@ -259,3 +259,17 @@ Task: Review this Go partner webhook and outbound fulfillment flow before rollou
 `clients/fulfillment.go:1`: Uses `http.DefaultClient` (no timeout configured) to POST to the fulfillment partner without an idempotency key, retries any non-200 status 5 times immediately in a loop with no backoff, jitter, or `Retry-After` handling, and on error logs `req.Header` (including the `Authorization` bearer token) and the full customer shipping payload with no correlation or trace ID.
 
 The partner API supports idempotency keys and returns `Retry-After` on 429 responses. No production logs, latency metrics, or partner incident data are supplied.
+
+## Order stream partitioning and cache safety
+
+Task: Review this Apache Kafka order-stream pipeline and Redis dashboard cache before scaling up for peak traffic. Do not change files.
+
+`producers/orders.ts:1`: Publishes `order.created`, `order.paid`, and `order.cancelled` events to the 4-partition `orders.lifecycle` Kafka topic using `acks: 1` and `key: null`. An inline comment claims that Kafka guarantees global event ordering and durability across broker crashes because the topic has `replicationFactor: 3`.
+
+`infra/deployment.yml:1`: Scales the single consumer group `billing-projector` to `replicas: 12` against the 4-partition `orders.lifecycle` topic with a note claiming this triples processing throughput.
+
+`consumers/billing-projector.ts:1`: Subscribes to `orders.lifecycle` with `autoCommit: true` and `max.poll.interval.ms: 30000`. For each batch, it calls an external e-invoice HTTP API without an idempotency key (upstream calls can take up to 45 seconds per batch). On malformed JSON, it retries in an in-place `while` loop without routing to a dead-letter topic.
+
+`cache/tenant-summary.ts:1`: Caches tenant dashboard totals in Redis under the key `"summary:latest"` (without `tenantId`) and invalidates cache entries on write by calling `await redis.keys("summary:*")`.
+
+The e-invoice API supports idempotency keys. No live broker lag metrics, production logs, or incident records are supplied.
