@@ -21,18 +21,19 @@ Cover only the missing decision-reversing areas:
 
 If the user asks to skip questions and assume sensible defaults, state those assumptions explicitly and generate the blueprint immediately.
 
-## 3. Project language and runtime flow (Design & pre-coding mode)
+## 3. Project language and stack flow (Design & pre-coding mode)
 
-Whenever designing a new system or preparing a pre-coding blueprint before building an app from scratch, present a clear, **non-superficial Project Language & Runtime Flow** in both chat (Mermaid + concise architectural breakdown) and the standalone HTML blueprint (`maps[0]` + `languageFlow` tab) when HTML is requested or accepted.
+Whenever designing a new system or preparing a pre-coding blueprint before building an app from scratch, present a clear, **non-superficial Project Language & Stack Flow** in both chat (Mermaid + concise architectural breakdown) and the standalone HTML blueprint (`maps[0]` + `languageFlow` tab) when HTML is requested or accepted.
 
-- **Anti-superficiality rule:** Never write generic textbook blurbs ("TypeScript is popular", "Go is fast", "Postgres stores data"). Tie every language choice directly to the user's workload, invariants, and team constraints, and explicitly justify why *fewer* languages were chosen when one runtime covers multiple tiers cleanly (avoiding polyglot deployment, debugging, and type-drift overhead).
-- **In-chat Mermaid language flow (`4–9` nodes):** Use `flowchart LR` or `flowchart TD`. Every node must name **`Tier: Language (Runtime/Framework — Core Role)`** (quoted cleanly), and every edge must name **`Transport + Contract`** (for example, `-->|"HTTPS JSON (OpenAPI Client)"|`, `-->|"Parameterized SQL (ACID TX)"|`, `-->|"Outbox / AMQP + Idempotency Key"|`).
-- **Substantive per-language breakdown (4 tight points per language tier):**
-  1. **Ownership & forbidden logic:** What state, rules, or execution strictly belong in this language—and what must never live there (for example, client UI never computes authoritative totals or enforces tenant isolation).
-  2. **Workload fit & trade-off vs. alternative:** Concrete reason this language fits this tier (concurrency/memory model, type safety, mobile/offline SDK, ecosystem) and the honest trade-off compared to the main alternative.
-  3. **Cross-language contract & type safety:** How schemas, DTOs, auth claims, and errors cross cleanly between neighboring languages without drift (OpenAPI/Protobuf codegen, shared workspace types, versioned SQL migrations).
-  4. **Critical guardrail:** The non-negotiable safety, concurrency, or reliability rule enforced in this language tier.
-- **Pre-coding confirmation gate:** When the user asked to build/code a new application from scratch, conclude the blueprint with a clear one-line confirmation step (*"If you approve this language flow and system architecture, we can begin coding along these boundaries—or I can first generate the interactive offline HTML blueprint."*). Once the user confirms and asks to start coding, proceed to implementation strictly adhering to the approved language tiers, forbidden-logic boundaries, cross-language contracts, and database/concurrency invariants.
+- **Include active infrastructure engines alongside programming languages:** Do not omit stateful, caching, messaging, or storage engines just because they are not general-purpose programming languages. Whenever the chosen architecture uses **Redis**, **RabbitMQ**, another message broker/stream, distributed cache, search index, or object store (`S3/R2`), include each one as a first-class node in the in-chat Mermaid Language & Stack Flow diagram **and** as a full dossier card in `languageFlow.layers[]` and `languageFlow.contracts[]`. Conversely, if today's budget and workload do not justify Redis or RabbitMQ yet, do not add them artificially—state in `polyglotRationale` and evolution triggers why a simpler primitive suffices today and the exact threshold that introduces them.
+- **Anti-superficiality rule:** Never write generic textbook blurbs ("TypeScript is popular", "Redis is fast", "RabbitMQ handles queues"). Tie every language and engine choice directly to the user's workload, invariants, and team constraints, and explicitly justify why *fewer* runtimes were chosen when one covers multiple tiers cleanly.
+- **In-chat Mermaid language & stack flow (`4–10` nodes):** Use `flowchart LR` or `flowchart TD`. Every node must name **`Tier: Language/Engine (Runtime/Protocol — Core Role)`** (quoted cleanly, for example `cache["Cache & Rate Limit: Redis 7 (RESP / Lua — Tenant TTL & Burst Cap)"]`, `mq["Message Broker: RabbitMQ 4 (AMQP — 3-Node Quorum & DLX)"]`), and every edge must name **`Transport + Contract`** (for example, `-->|"HTTPS JSON (OpenAPI Client)"|`, `-->|"Parameterized SQL (ACID TX)"|`, `-.->|"AMQP Topic + Confirms + Idempotency Key"|`, `-->|"RESP Key Prefix + TTL"|`).
+- **Substantive per-tier breakdown (4 tight points per language or infrastructure engine):**
+  1. **Ownership & forbidden usage:** What state, rules, or execution strictly belong here—and what is forbidden (for example, client UI never computes authoritative totals; **Redis** never acts as sole durable source of truth or uses unprefixed cross-tenant keys; **RabbitMQ** never runs 2-node quorum clusters, `requeue=true` poison loops, or non-idempotent consumers).
+  2. **Workload fit & trade-off vs. alternative:** Concrete reason this language or engine fits this tier (concurrency/memory model, selective routing, burst rate-limiting, mobile/offline SDK, ecosystem) and the honest trade-off compared to the main alternative (for example, RabbitMQ vs. PostgreSQL Outbox or stream log; Redis vs. in-process memory).
+  3. **Wire, routing & type contract:** How schemas, DTOs, auth claims, Redis key namespaces/TTLs, or RabbitMQ exchange/routing-key/confirm/ack semantics cross boundaries safely without drift.
+  4. **Critical guardrail:** The non-negotiable safety, concurrency, failover, or degraded-mode rule enforced here (for example, Redis restart/eviction fallback; RabbitMQ 3-node quorum + `x-overflow` + DLX/DLQ + post-commit `ack`).
+- **Pre-coding confirmation gate:** When the user asked to build/code a new application from scratch, conclude the blueprint with a clear one-line confirmation step (*"If you approve this language and stack flow and system architecture, we can begin coding along these boundaries—or I can first generate the interactive offline HTML blueprint."*). Once the user confirms and asks to start coding, proceed to implementation strictly adhering to the approved language and infrastructure tiers, forbidden-logic boundaries, cross-language contracts, and database/concurrency invariants.
 
 ## 4. In-chat Mermaid quality rules
 
@@ -157,6 +158,19 @@ Populate `<script id="arch-data" type="application/json">` in the user's languag
         "tradeoff": "Honest trade-off vs. the main alternative language.",
         "contract": "OpenAPI 3.1 JSON to clients; parameterized ACID SQL transactions to PostgreSQL.",
         "guardrails": ["Global tenant filter on every query", "Explicit outbound HTTP timeouts + idempotency keys"]
+      },
+      {
+        "id": "infra-broker",
+        "tier": "MESSAGE BROKER (WHEN WARRANTED)",
+        "language": "RabbitMQ 4",
+        "runtime": "AMQP 0-9-1 · 3-Node Quorum & DLX",
+        "nodeId": "optional-broker-node-id",
+        "responsibility": "Routes domain events selectively to independent durable consumer queues with isolated backpressure.",
+        "forbidden": "Never runs 2-node quorum clusters, requeue=true poison loops, or consumers that ack before durable commit.",
+        "whyChosen": "Independent fan-out consumers need selective topic routing without stalling each other.",
+        "tradeoff": "Adds broker cluster ops compared to PostgreSQL Outbox, justified once multiple independent consumers diverge.",
+        "contract": "Topic exchange with publisher confirms, JSON schema + stable event_id, manual ack after consumer commit, DLX/DLQ on poison payloads.",
+        "guardrails": ["Minimum 3-node quorum majority", "Explicit x-overflow policy and dead-letter queue replay path"]
       }
     ],
     "contracts": [
