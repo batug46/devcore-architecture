@@ -70,7 +70,7 @@
     }
 
     .app {
-      max-width: 1440px;
+      max-width: min(1800px, 96vw);
       margin: 0 auto;
       padding: 20px 24px 48px;
     }
@@ -387,36 +387,196 @@
     .legend-line.risk { border-top-color: var(--risk); }
     .legend-line.dashed { border-top-style: dashed; border-top-color: var(--unverified); }
 
+    /* Search bar */
+    .search-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .search-input {
+      height: 30px;
+      width: 220px;
+      padding: 0 26px 0 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--panel);
+      color: var(--fg);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      outline: none;
+      transition: border-color 120ms ease, width 150ms ease;
+    }
+    .search-input:focus {
+      border-color: var(--accent);
+      width: 260px;
+    }
+    .search-input::placeholder { color: var(--fg-subtle); }
+
+    .search-clear {
+      position: absolute;
+      right: 4px;
+      border: none;
+      background: transparent;
+      color: var(--fg-subtle);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1;
+      padding: 2px 5px;
+      cursor: pointer;
+    }
+    .search-clear:hover { color: var(--fg); }
+
+    .search-results {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 10px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--panel);
+    }
+
+    .search-results-label {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--fg-subtle);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-right: 4px;
+    }
+
+    .search-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 24px;
+      padding: 0 8px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--card);
+      color: var(--fg);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .search-chip:hover { border-color: var(--accent); color: var(--accent); }
+    .search-chip-map { color: var(--fg-subtle); font-size: 10px; }
+
     /* View 1: Topology + Inspector */
     .topology-layout {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 320px;
+      grid-template-columns: minmax(0, 1fr) 340px;
       gap: 16px;
       align-items: start;
     }
+    .topology-layout.inspector-collapsed {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .topology-layout.inspector-collapsed .inspector {
+      display: none;
+    }
 
-    .stage-wrap {
+    body.canvas-fullscreen {
+      overflow: hidden;
+    }
+    body.canvas-fullscreen #view-topology.active {
+      position: fixed;
+      inset: 0;
+      z-index: 900;
+      background: var(--bg);
+      padding: 14px 18px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    body.canvas-fullscreen #view-topology .topology-layout {
+      flex: 1 1 0;
+      min-height: 0;
+    }
+    body.canvas-fullscreen #view-topology .stage-viewport {
+      height: 100% !important;
+      min-height: 0;
+    }
+    body.canvas-fullscreen #view-topology .inspector {
+      position: static;
+      max-height: 100%;
+      overflow-y: auto;
+    }
+
+    .stage-viewport {
+      position: relative;
       border: 1px solid var(--border);
       border-radius: var(--radius);
       background-color: var(--panel);
       background-image: radial-gradient(var(--bg-dot) 1px, transparent 1px);
       background-size: 24px 24px;
-      overflow-x: auto;
-      padding: 16px 20px;
+      overflow: hidden;
+      height: clamp(460px, 72vh, 800px);
+      user-select: none;
+      touch-action: none;
+      cursor: grab;
     }
+    .stage-viewport.panning { cursor: grabbing; }
 
     .topology-stage {
-      position: relative;
-      min-width: 0;
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: max-content;
+      min-width: max-content;
+      padding: 24px 32px;
+      transform-origin: 0 0;
+      will-change: transform;
     }
 
     .lanes-grid {
       position: relative;
       z-index: 1;
-      display: grid;
-      gap: 56px;
-      align-items: start;
+      display: flex;
+      align-items: flex-start;
+      gap: 68px;
+      width: max-content;
     }
+
+    .canvas-hud {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      background: var(--panel);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+    }
+
+    .hud-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      height: 26px;
+      min-width: 26px;
+      padding: 0 8px;
+      border: 1px solid transparent;
+      border-radius: var(--radius-sm);
+      background: transparent;
+      color: var(--fg-muted);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 550;
+      cursor: pointer;
+      transition: color 120ms ease, background 120ms ease, border-color 120ms ease;
+    }
+    .hud-btn:hover { color: var(--fg); background: var(--card-hover); border-color: var(--border); }
+    .hud-btn.active { color: var(--accent); background: var(--accent-soft); border-color: rgba(88, 166, 255, 0.35); }
+    .hud-sep { width: 1px; height: 16px; background: var(--border); margin: 0 2px; }
 
     .edge-layer {
       position: absolute;
@@ -459,11 +619,39 @@
     .lane {
       display: flex;
       flex-direction: column;
-      gap: 18px;
+      gap: 14px;
+      width: 256px;
+      flex: 0 0 256px;
       padding: 12px;
       border: 1px dashed var(--border);
       border-radius: var(--radius);
       background: rgba(127, 138, 154, 0.03);
+    }
+    .lane.lane-cols-2 {
+      width: 532px;
+      flex: 0 0 532px;
+    }
+    .lane.lane-cols-3 {
+      width: 808px;
+      flex: 0 0 808px;
+    }
+
+    .lane-cards {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .lane.lane-cols-2 .lane-cards {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px 24px;
+      align-items: start;
+    }
+    .lane.lane-cols-3 .lane-cards {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px 24px;
+      align-items: start;
     }
 
     .lane-header {
@@ -510,7 +698,8 @@
     .node-card.status-border-defect, .node-card.status-border-risk { border-left-color: var(--risk); }
     .node-card.status-border-unverified { border-style: dashed; border-left-style: solid; border-left-color: var(--unverified); }
     .node-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-    .node-card.dimmed { opacity: 0.28; }
+    .node-card.search-match { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent); }
+    .node-card.dimmed { opacity: 0.25; }
 
     .node-top {
       display: flex;
@@ -1035,10 +1224,11 @@
         --risk: #cf222e;
         --edge-default: #64748b;
       }
-      .header-actions, .nav-bar, .toolbar, .stepper-controls, .map-bar { display: none !important; }
+      .header-actions, .nav-bar, .toolbar, .stepper-controls, .map-bar, .canvas-hud, .search-wrap, .search-results { display: none !important; }
       .view-section { display: block !important; margin-bottom: 24px; page-break-inside: avoid; }
       .topology-layout { grid-template-columns: 1fr; }
-      .stage-wrap { background-image: none; overflow: visible; }
+      .stage-viewport { background-image: none; overflow: visible !important; height: auto !important; }
+      .topology-stage { position: relative !important; transform: none !important; padding: 0 !important; }
       .node-card, .step-card, .finding-row { break-inside: avoid; }
     }
   </style>
@@ -1287,7 +1477,13 @@
       themeDark: 'DARK',
       themeLight: 'LIGHT',
       printBtn: 'PRINT / PDF',
-      kbdHint: 'Keys: 1-3 views · 0 overview · ←/→ steps',
+      kbdHint: 'Keys: 1-3 views · / search · +/- zoom · f fullscreen · 0 overview',
+      searchPlaceholder: 'Search components (/)',
+      searchMatches: 'Matches',
+      fitView: 'Fit',
+      fullscreen: 'Fullscreen',
+      exitFullscreen: 'Exit Full',
+      toggleInspector: 'Inspector',
       filterAll: 'All',
       filterRisk: mode === 'design' ? 'Constraints' : 'Defects',
       filterMeasure: mode === 'design' ? 'Assumed' : 'Measure',
@@ -1400,6 +1596,12 @@
       workflowIndex: 0,
       stepIndex: -1,
       findingFilter: 'all',
+      zoom: 1,
+      panX: 20,
+      panY: 20,
+      inspectorOpen: true,
+      fullscreen: false,
+      searchQuery: '',
     };
 
     const getActiveMap = () => mapById.get(state.mapId) || maps[0];
@@ -1471,7 +1673,7 @@
       if (tabId === 'topology') requestAnimationFrame(drawEdges);
     };
 
-    const openMap = (targetMapId, selectNodeId = null) => {
+    const openMap = (targetMapId, selectNodeId = null, shouldFocus = false) => {
       const target = mapById.get(targetMapId);
       if (!target) return;
       state.mapId = target.id;
@@ -1481,7 +1683,11 @@
         : defaultNodeForMap(target);
       renderTopologyView();
       if (state.tab !== 'topology') setActiveTab('topology');
-      else requestAnimationFrame(drawEdges);
+      else requestAnimationFrame(() => {
+        fitToView();
+        drawEdges();
+        if (shouldFocus && state.selectedNodeId) focusNodeOnCanvas(state.selectedNodeId);
+      });
     };
 
     const openWorkflowById = (wfId) => {
@@ -1518,10 +1724,179 @@
     const svgNS = 'http://www.w3.org/2000/svg';
     let nodeCardMap = new Map();
     let edgeGroupRefs = [];
+    let currentTopologyLayout = null;
+    let currentStageViewport = null;
     let currentTopologyStage = null;
     let currentEdgeSvg = null;
     let currentInspector = null;
+    let currentZoomReadout = null;
+    let currentSearchInput = null;
+    let currentSearchResultsEl = null;
     let currentResizeObserver = null;
+
+    function applyCanvasTransform() {
+      if (!currentTopologyStage) return;
+      const px = Math.round(state.panX * 10) / 10;
+      const py = Math.round(state.panY * 10) / 10;
+      currentTopologyStage.style.transform = `translate3d(${px}px, ${py}px, 0) scale(${state.zoom})`;
+      if (currentZoomReadout) {
+        currentZoomReadout.textContent = `${Math.round(state.zoom * 100)}%`;
+      }
+    }
+
+    function zoomAroundViewportCenter(factor) {
+      if (!currentStageViewport) return;
+      const vpW = currentStageViewport.clientWidth;
+      const vpH = currentStageViewport.clientHeight;
+      const cx = vpW / 2;
+      const cy = vpH / 2;
+      const prev = state.zoom;
+      const next = Math.min(2.2, Math.max(0.3, prev * factor));
+      state.panX = cx - ((cx - state.panX) / prev) * next;
+      state.panY = cy - ((cy - state.panY) / prev) * next;
+      state.zoom = next;
+      applyCanvasTransform();
+    }
+
+    function setZoomCentered(targetZoom) {
+      if (!currentStageViewport) return;
+      const vpW = currentStageViewport.clientWidth;
+      const vpH = currentStageViewport.clientHeight;
+      const cx = vpW / 2;
+      const cy = vpH / 2;
+      const prev = state.zoom;
+      const next = Math.min(2.2, Math.max(0.3, targetZoom));
+      state.panX = cx - ((cx - state.panX) / prev) * next;
+      state.panY = cy - ((cy - state.panY) / prev) * next;
+      state.zoom = next;
+      applyCanvasTransform();
+    }
+
+    function fitToView(padding = 24) {
+      if (!currentStageViewport || !currentTopologyStage) return;
+      const stageW = Math.max(1, currentTopologyStage.offsetWidth);
+      const stageH = Math.max(1, currentTopologyStage.offsetHeight);
+
+      if (!state.fullscreen) {
+        const maxH = Math.min(820, Math.max(480, Math.round(window.innerHeight * 0.75)));
+        const idealH = stageH <= 460 ? Math.max(400, stageH + 48) : Math.min(maxH, Math.max(520, stageH + 40));
+        currentStageViewport.style.height = `${idealH}px`;
+      } else {
+        currentStageViewport.style.height = '';
+      }
+
+      const vpW = Math.max(1, currentStageViewport.clientWidth);
+      const vpH = Math.max(1, currentStageViewport.clientHeight);
+      const fit = Math.min(1.0, (vpW - padding * 2) / stageW, (vpH - padding * 2) / stageH);
+      state.zoom = Math.max(0.32, Math.min(1.0, fit));
+      state.panX = Math.round((vpW - stageW * state.zoom) / 2);
+      state.panY = Math.max(12, Math.round((vpH - stageH * state.zoom) / 2));
+      applyCanvasTransform();
+    }
+
+    function focusNodeOnCanvas(nodeId, targetZoom = null) {
+      if (!currentStageViewport || !currentTopologyStage) return;
+      const card = nodeCardMap.get(nodeId);
+      if (!card) return;
+      const stageRect = currentTopologyStage.getBoundingClientRect();
+      const cardRect = card.getBoundingClientRect();
+      const scale = state.zoom || 1;
+      const cx = (cardRect.left - stageRect.left + cardRect.width / 2) / scale;
+      const cy = (cardRect.top - stageRect.top + cardRect.height / 2) / scale;
+      const vpW = currentStageViewport.clientWidth;
+      const vpH = currentStageViewport.clientHeight;
+      const nextZoom = targetZoom != null ? targetZoom : Math.max(state.zoom, 0.92);
+      state.zoom = Math.min(2.0, Math.max(0.35, nextZoom));
+      state.panX = Math.round(vpW / 2 - cx * state.zoom);
+      state.panY = Math.round(vpH / 2 - cy * state.zoom);
+      applyCanvasTransform();
+    }
+
+    function toggleFullscreen(forceState = null) {
+      state.fullscreen = forceState != null ? Boolean(forceState) : !state.fullscreen;
+      document.body.classList.toggle('canvas-fullscreen', state.fullscreen);
+      const fsBtn = topologySection.querySelector('[data-hud="fullscreen"]');
+      if (fsBtn) {
+        fsBtn.classList.toggle('active', state.fullscreen);
+        fsBtn.textContent = state.fullscreen ? ui.exitFullscreen : `⛶ ${ui.fullscreen}`;
+      }
+      requestAnimationFrame(() => {
+        fitToView();
+        drawEdges();
+      });
+    }
+
+    function toggleInspectorPanel(forceOpen = null) {
+      state.inspectorOpen = forceOpen != null ? Boolean(forceOpen) : !state.inspectorOpen;
+      if (currentTopologyLayout) {
+        currentTopologyLayout.classList.toggle('inspector-collapsed', !state.inspectorOpen);
+      }
+      const inspBtn = topologySection.querySelector('[data-hud="inspector"]');
+      if (inspBtn) inspBtn.classList.toggle('active', state.inspectorOpen);
+      requestAnimationFrame(() => {
+        fitToView();
+        drawEdges();
+      });
+    }
+
+    function findSearchMatches(query) {
+      const q = String(query || '').trim().toLowerCase();
+      if (!q) return [];
+      const matches = [];
+      for (let i = 0; i < maps.length; i += 1) {
+        const m = maps[i];
+        for (const n of m.nodes) {
+          const hay = [
+            n.title || '',
+            n.kind || '',
+            n.summary || '',
+            n.boundary || '',
+            ...(Array.isArray(n.locations) ? n.locations : []),
+          ].join(' ').toLowerCase();
+          if (hay.includes(q)) {
+            matches.push({ map: m, mapIdx: i, node: n });
+          }
+        }
+      }
+      return matches;
+    }
+
+    function renderSearchResultsStrip() {
+      if (!currentSearchResultsEl) return;
+      currentSearchResultsEl.textContent = '';
+      const q = state.searchQuery.trim();
+      if (!q) {
+        currentSearchResultsEl.style.display = 'none';
+        return;
+      }
+      const matches = findSearchMatches(q);
+      currentSearchResultsEl.style.display = 'flex';
+      currentSearchResultsEl.appendChild(el('span', { class: 'search-results-label', text: `${ui.searchMatches} (${matches.length})` }));
+      if (!matches.length) {
+        currentSearchResultsEl.appendChild(el('span', { class: 'empty-note', text: '—' }));
+        return;
+      }
+      for (const hit of matches.slice(0, 8)) {
+        const mapTag = maps.length > 1 ? `[${String(hit.mapIdx).padStart(2, '0')} ${hit.map.title}]` : '';
+        currentSearchResultsEl.appendChild(el('button', {
+          type: 'button',
+          class: 'search-chip',
+          onClick: () => {
+            if (hit.map.id !== state.mapId) {
+              openMap(hit.map.id, hit.node.id, true);
+            } else {
+              state.selectedNodeId = hit.node.id;
+              renderInspector();
+              updateTopologyHighlights();
+              focusNodeOnCanvas(hit.node.id);
+            }
+          },
+        }, [
+          hit.node.title || hit.node.id,
+          mapTag ? el('span', { class: 'search-chip-map', text: mapTag }) : null,
+        ]));
+      }
+    }
 
     function renderTopologyView() {
       if (currentResizeObserver) {
@@ -1534,7 +1909,6 @@
 
       const activeMap = getActiveMap();
       const mapNodes = activeMap.nodes;
-      const mapNodeById = new Map(mapNodes.map((n) => [n.id, n]));
 
       // Map Layer Switcher Bar (when multiple maps exist)
       if (maps.length > 1) {
@@ -1566,7 +1940,7 @@
         }
       }
 
-      // Filter & Legend toolbar
+      // Filter, Search & Legend toolbar
       const filterDefs = [
         { id: 'all', label: ui.filterAll },
         { id: 'defect', label: ui.filterRisk },
@@ -1575,6 +1949,60 @@
         { id: 'verified', label: ui.filterVerified },
       ];
       const filterButtons = new Map();
+
+      const searchInput = el('input', {
+        type: 'text',
+        class: 'search-input',
+        placeholder: ui.searchPlaceholder,
+        'aria-label': ui.searchPlaceholder,
+      });
+      searchInput.value = state.searchQuery;
+      currentSearchInput = searchInput;
+
+      const clearSearchBtn = el('button', {
+        type: 'button',
+        class: 'search-clear',
+        title: 'Clear search',
+        style: state.searchQuery ? '' : 'display:none;',
+        onClick: () => {
+          state.searchQuery = '';
+          searchInput.value = '';
+          clearSearchBtn.style.display = 'none';
+          renderSearchResultsStrip();
+          updateTopologyHighlights();
+        },
+      }, '×');
+
+      searchInput.addEventListener('input', () => {
+        state.searchQuery = searchInput.value;
+        clearSearchBtn.style.display = state.searchQuery ? '' : 'none';
+        renderSearchResultsStrip();
+        updateTopologyHighlights();
+      });
+      searchInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape') {
+          state.searchQuery = '';
+          searchInput.value = '';
+          clearSearchBtn.style.display = 'none';
+          renderSearchResultsStrip();
+          updateTopologyHighlights();
+          searchInput.blur();
+        } else if (ev.key === 'Enter') {
+          const matches = findSearchMatches(state.searchQuery);
+          if (matches.length) {
+            const first = matches[0];
+            if (first.map.id !== state.mapId) {
+              openMap(first.map.id, first.node.id, true);
+            } else {
+              state.selectedNodeId = first.node.id;
+              renderInspector();
+              updateTopologyHighlights();
+              focusNodeOnCanvas(first.node.id);
+            }
+          }
+        }
+      });
+
       const filterGroup = el('div', { class: 'filter-group' }, [
         ...filterDefs.map((f) => {
           const b = el('button', {
@@ -1598,6 +2026,7 @@
             updateTopologyHighlights();
           },
         }, ui.clearSelection),
+        el('div', { class: 'search-wrap' }, [searchInput, clearSearchBtn]),
       ]);
 
       const legend = el('div', { class: 'legend' }, [
@@ -1608,66 +2037,79 @@
 
       topologySection.appendChild(el('div', { class: 'toolbar' }, [filterGroup, legend]));
 
+      const searchResultsEl = el('div', { class: 'search-results', style: 'display:none;' });
+      currentSearchResultsEl = searchResultsEl;
+      topologySection.appendChild(searchResultsEl);
+      renderSearchResultsStrip();
+
       const edgeSvg = document.createElementNS(svgNS, 'svg');
       edgeSvg.setAttribute('class', 'edge-layer');
       edgeSvg.setAttribute('aria-hidden', 'true');
       currentEdgeSvg = edgeSvg;
 
       const lanesGrid = el('div', { class: 'lanes-grid' });
-      lanesGrid.style.gridTemplateColumns = `repeat(${Math.max(activeMap.lanes.length, 1)}, minmax(150px, 1fr))`;
 
       for (const lane of activeMap.lanes) {
         const laneNodes = mapNodes.filter((n) => n.lane === lane.id);
-        const laneEl = el('div', { class: 'lane' }, [
+        const cols = lane.columns === 3 || (!lane.columns && laneNodes.length >= 13)
+          ? 3
+          : (lane.columns === 2 || (!lane.columns && laneNodes.length >= 6) ? 2 : 1);
+        const colClass = cols === 3 ? 'lane-cols-3' : (cols === 2 ? 'lane-cols-2' : '');
+
+        const cardsWrap = el('div', { class: 'lane-cards' }, laneNodes.map((n) => {
+          const norm = statusNorm(n.status);
+          const hasDrill = Boolean(n.drilldownMapId && mapById.has(n.drilldownMapId));
+          const card = el('div', {
+            role: 'button',
+            tabindex: '0',
+            class: `node-card status-border-${norm}`,
+            'data-node-id': n.id,
+            onClick: () => {
+              state.selectedNodeId = n.id;
+              renderInspector();
+              updateTopologyHighlights();
+            },
+            onDblclick: (ev) => {
+              ev.stopPropagation();
+              if (hasDrill) openMap(n.drilldownMapId);
+              else focusNodeOnCanvas(n.id, 1.05);
+            },
+            onKeydown: (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                state.selectedNodeId = n.id;
+                renderInspector();
+                updateTopologyHighlights();
+              }
+            },
+          }, [
+            el('div', { class: 'node-top' }, [
+              el('span', { class: 'node-kind', text: n.kind || 'COMPONENT' }),
+              statusBadge(n.status, n.statusLabel),
+            ]),
+            el('div', { class: 'node-title', text: n.title || n.id }),
+            n.summary ? el('div', { class: 'node-summary', text: n.summary }) : null,
+            hasDrill
+              ? el('button', {
+                  type: 'button',
+                  class: 'drill-pill',
+                  onClick: (ev) => {
+                    ev.stopPropagation();
+                    openMap(n.drilldownMapId);
+                  },
+                }, ui.drillDown)
+              : null,
+          ]);
+          nodeCardMap.set(n.id, card);
+          return card;
+        }));
+
+        const laneEl = el('div', { class: `lane ${colClass}`.trim() }, [
           el('div', { class: 'lane-header' }, [
             el('div', { class: 'lane-title', text: lane.title || lane.id }),
             lane.boundaryNote ? el('div', { class: 'lane-note', text: lane.boundaryNote }) : null,
           ]),
-          ...laneNodes.map((n) => {
-            const norm = statusNorm(n.status);
-            const hasDrill = Boolean(n.drilldownMapId && mapById.has(n.drilldownMapId));
-            const card = el('div', {
-              role: 'button',
-              tabindex: '0',
-              class: `node-card status-border-${norm}`,
-              'data-node-id': n.id,
-              onClick: () => {
-                state.selectedNodeId = n.id;
-                renderInspector();
-                updateTopologyHighlights();
-              },
-              onDblclick: () => {
-                if (hasDrill) openMap(n.drilldownMapId);
-              },
-              onKeydown: (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  state.selectedNodeId = n.id;
-                  renderInspector();
-                  updateTopologyHighlights();
-                }
-              },
-            }, [
-              el('div', { class: 'node-top' }, [
-                el('span', { class: 'node-kind', text: n.kind || 'COMPONENT' }),
-                statusBadge(n.status, n.statusLabel),
-              ]),
-              el('div', { class: 'node-title', text: n.title || n.id }),
-              n.summary ? el('div', { class: 'node-summary', text: n.summary }) : null,
-              hasDrill
-                ? el('button', {
-                    type: 'button',
-                    class: 'drill-pill',
-                    onClick: (ev) => {
-                      ev.stopPropagation();
-                      openMap(n.drilldownMapId);
-                    },
-                  }, ui.drillDown)
-                : null,
-            ]);
-            nodeCardMap.set(n.id, card);
-            return card;
-          }),
+          cardsWrap,
         ]);
         lanesGrid.appendChild(laneEl);
       }
@@ -1675,28 +2117,131 @@
       const topologyStage = el('div', { class: 'topology-stage' }, [edgeSvg, lanesGrid]);
       currentTopologyStage = topologyStage;
 
-      const stageWrap = el('div', {
-        class: 'stage-wrap',
+      const zoomReadoutBtn = el('button', {
+        type: 'button',
+        class: 'hud-btn',
+        title: 'Reset zoom to 100%',
+        onClick: () => setZoomCentered(1.0),
+      }, '100%');
+      currentZoomReadout = zoomReadoutBtn;
+
+      const canvasHud = el('div', { class: 'canvas-hud', 'aria-label': 'Canvas Controls' }, [
+        el('button', { type: 'button', class: 'hud-btn', title: 'Zoom out (-)', onClick: () => zoomAroundViewportCenter(0.82) }, '−'),
+        zoomReadoutBtn,
+        el('button', { type: 'button', class: 'hud-btn', title: 'Zoom in (+)', onClick: () => zoomAroundViewportCenter(1.22) }, '+'),
+        el('span', { class: 'hud-sep' }),
+        el('button', { type: 'button', class: 'hud-btn', title: 'Fit map to view (r)', onClick: () => fitToView() }, ui.fitView),
+        el('button', {
+          type: 'button',
+          class: `hud-btn ${state.inspectorOpen ? 'active' : ''}`,
+          'data-hud': 'inspector',
+          title: 'Toggle inspector panel',
+          onClick: () => toggleInspectorPanel(),
+        }, ui.toggleInspector),
+        el('button', {
+          type: 'button',
+          class: `hud-btn ${state.fullscreen ? 'active' : ''}`,
+          'data-hud': 'fullscreen',
+          title: 'Toggle fullscreen canvas (f)',
+          onClick: () => toggleFullscreen(),
+        }, state.fullscreen ? ui.exitFullscreen : `⛶ ${ui.fullscreen}`),
+      ]);
+
+      let suppressClick = false;
+      const stageViewport = el('div', {
+        class: 'stage-viewport',
+        onDblclick: (ev) => {
+          if (!ev.target.closest('.node-card') && !ev.target.closest('.canvas-hud')) {
+            fitToView();
+          }
+        },
         onClick: (ev) => {
-          if (!ev.target.closest('.node-card')) {
+          if (suppressClick) {
+            suppressClick = false;
+            ev.stopPropagation();
+            return;
+          }
+          if (!ev.target.closest('.node-card') && !ev.target.closest('.canvas-hud')) {
             state.selectedNodeId = null;
             renderInspector();
             updateTopologyHighlights();
           }
         },
-      }, [topologyStage]);
+      }, [topologyStage, canvasHud]);
+      currentStageViewport = stageViewport;
+
+      // Cursor-centered wheel / trackpad pinch zoom
+      stageViewport.addEventListener('wheel', (ev) => {
+        ev.preventDefault();
+        const rect = stageViewport.getBoundingClientRect();
+        const mx = ev.clientX - rect.left;
+        const my = ev.clientY - rect.top;
+        const prev = state.zoom;
+        const factor = Math.exp(-ev.deltaY * (ev.ctrlKey ? 0.007 : 0.0016));
+        const next = Math.min(2.2, Math.max(0.3, prev * factor));
+        state.panX = mx - ((mx - state.panX) / prev) * next;
+        state.panY = my - ((my - state.panY) / prev) * next;
+        state.zoom = next;
+        applyCanvasTransform();
+      }, { passive: false });
+
+      // Pointer drag-to-pan with 4px click threshold
+      let dragState = null;
+      stageViewport.addEventListener('pointerdown', (ev) => {
+        if (ev.button !== 0 && ev.button !== 1) return;
+        if (ev.target.closest('.canvas-hud')) return;
+        dragState = {
+          id: ev.pointerId,
+          startX: ev.clientX,
+          startY: ev.clientY,
+          panX: state.panX,
+          panY: state.panY,
+          moved: false,
+        };
+      });
+      stageViewport.addEventListener('pointermove', (ev) => {
+        if (!dragState || ev.pointerId !== dragState.id) return;
+        const dx = ev.clientX - dragState.startX;
+        const dy = ev.clientY - dragState.startY;
+        if (!dragState.moved && Math.hypot(dx, dy) > 4) {
+          dragState.moved = true;
+          stageViewport.classList.add('panning');
+          try { stageViewport.setPointerCapture(ev.pointerId); } catch {}
+        }
+        if (dragState.moved) {
+          state.panX = dragState.panX + dx;
+          state.panY = dragState.panY + dy;
+          applyCanvasTransform();
+        }
+      });
+      const endDrag = (ev) => {
+        if (!dragState || ev.pointerId !== dragState.id) return;
+        if (dragState.moved) {
+          suppressClick = true;
+          setTimeout(() => { suppressClick = false; }, 0);
+        }
+        dragState = null;
+        stageViewport.classList.remove('panning');
+      };
+      stageViewport.addEventListener('pointerup', endDrag);
+      stageViewport.addEventListener('pointercancel', endDrag);
 
       const inspector = el('aside', { class: 'inspector', 'aria-label': 'Component Inspector' });
       currentInspector = inspector;
 
-      topologySection.appendChild(el('div', { class: 'topology-layout' }, [stageWrap, inspector]));
+      const layout = el('div', { class: `topology-layout ${state.inspectorOpen ? '' : 'inspector-collapsed'}`.trim() }, [stageViewport, inspector]);
+      currentTopologyLayout = layout;
+      topologySection.appendChild(layout);
 
       renderInspector();
       if (typeof ResizeObserver !== 'undefined') {
         currentResizeObserver = new ResizeObserver(() => requestAnimationFrame(drawEdges));
         currentResizeObserver.observe(topologyStage);
       }
-      requestAnimationFrame(drawEdges);
+      requestAnimationFrame(() => {
+        fitToView();
+        drawEdges();
+      });
     }
 
     function renderInspector() {
@@ -1820,14 +2365,17 @@
     function drawEdges() {
       if (!currentTopologyStage || !currentEdgeSvg) return;
       const stageRect = currentTopologyStage.getBoundingClientRect();
-      if (stageRect.width === 0 || stageRect.height === 0) return;
+      const stageW = Math.ceil(currentTopologyStage.offsetWidth);
+      const stageH = Math.ceil(currentTopologyStage.offsetHeight);
+      if (stageW <= 0 || stageH <= 0 || stageRect.width === 0) return;
+      const scale = state.zoom || 1;
 
       const activeMap = getActiveMap();
       const mapEdges = activeMap.edges;
 
-      currentEdgeSvg.setAttribute('width', String(Math.ceil(stageRect.width)));
-      currentEdgeSvg.setAttribute('height', String(Math.ceil(stageRect.height)));
-      currentEdgeSvg.setAttribute('viewBox', `0 0 ${Math.ceil(stageRect.width)} ${Math.ceil(stageRect.height)}`);
+      currentEdgeSvg.setAttribute('width', String(stageW));
+      currentEdgeSvg.setAttribute('height', String(stageH));
+      currentEdgeSvg.setAttribute('viewBox', `0 0 ${stageW} ${stageH}`);
       currentEdgeSvg.textContent = '';
       edgeGroupRefs = [];
 
@@ -1853,26 +2401,55 @@
       addMarker('arrow-risk', cs.getPropertyValue('--risk').trim() || '#f85149');
       currentEdgeSvg.appendChild(defs);
 
-      // Snapshot all card bounding rects in stage coordinates for collision checks
+      // Snapshot all card bounding rects in untransformed layout coordinates (scale-invariant!)
       const cardRects = [];
       const cardRectById = new Map();
       for (const [id, card] of nodeCardMap) {
         const r = card.getBoundingClientRect();
+        const x = (r.left - stageRect.left) / scale;
+        const y = (r.top - stageRect.top) / scale;
+        const w = r.width / scale;
+        const h = r.height / scale;
         const box = {
           id,
-          x: r.left - stageRect.left,
-          y: r.top - stageRect.top,
-          w: r.width,
-          h: r.height,
-          left: r.left - stageRect.left,
-          right: r.right - stageRect.left,
-          top: r.top - stageRect.top,
-          bottom: r.bottom - stageRect.top,
-          cx: r.left - stageRect.left + r.width / 2,
-          cy: r.top - stageRect.top + r.height / 2,
+          x,
+          y,
+          w,
+          h,
+          left: x,
+          right: x + w,
+          top: y,
+          bottom: y + h,
+          cx: x + w / 2,
+          cy: y + h / 2,
         };
         cardRects.push(box);
         cardRectById.set(id, box);
+      }
+
+      const curveHitsCards = (c0, c1, c2, c3, excludeA, excludeB) => {
+        const hits = [];
+        for (const t of [0.18, 0.34, 0.5, 0.66, 0.82]) {
+          const pt = cubicPoint(c0, c1, c2, c3, t);
+          for (const cr of cardRects) {
+            if (cr.id === excludeA || cr.id === excludeB) continue;
+            if (pt.x >= cr.left - 4 && pt.x <= cr.right + 4 && pt.y >= cr.top - 4 && pt.y <= cr.bottom + 4) {
+              if (!hits.includes(cr)) hits.push(cr);
+            }
+          }
+        }
+        return hits;
+      };
+
+      const headerRects = [];
+      for (const hdr of currentTopologyStage.querySelectorAll('.lane-header')) {
+        const r = hdr.getBoundingClientRect();
+        headerRects.push({
+          x: (r.left - stageRect.left) / scale,
+          y: (r.top - stageRect.top) / scale,
+          w: r.width / scale,
+          h: r.height / scale,
+        });
       }
 
       const pairCounts = new Map();
@@ -1932,6 +2509,26 @@
           p1 = { x: leftToRight ? x1 + dx : x1 - dx, y: y1 };
           p2 = { x: leftToRight ? x2 - dx : x2 + dx, y: y2 };
           p3 = { x: x2, y: y2 };
+
+          // Arch smoothly over or under intermediate cards when skipping columns or crossing multi-column lanes
+          const blockers = curveHitsCards(p0, p1, p2, p3, a.id, b.id);
+          if (blockers.length > 0) {
+            const topY = Math.min(y1, y2, ...blockers.map((c) => c.top)) - 26;
+            const botY = Math.max(y1, y2, ...blockers.map((c) => c.bottom)) + 26;
+            const topP1 = { x: p1.x, y: topY };
+            const topP2 = { x: p2.x, y: topY };
+            const botP1 = { x: p1.x, y: botY };
+            const botP2 = { x: p2.x, y: botY };
+            const topHits = curveHitsCards(p0, topP1, topP2, p3, a.id, b.id).length;
+            const botHits = curveHitsCards(p0, botP1, botP2, p3, a.id, b.id).length;
+            if (topHits <= botHits) {
+              p1 = topP1;
+              p2 = topP2;
+            } else {
+              p1 = botP1;
+              p2 = botP2;
+            }
+          }
         }
 
         const d = `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`;
@@ -1962,6 +2559,7 @@
               const cand = { x: basePt.x - w / 2, y: basePt.y + dy - h / 2, w, h };
               let score = Math.abs(dy) * 0.1 + Math.abs(t - 0.5) * 4;
               for (const cr of cardRects) if (rectsOverlap(cand, cr, 1)) score += 100;
+              for (const hr of headerRects) if (rectsOverlap(cand, hr, 2)) score += 80;
               for (const lr of placedLabels) if (rectsOverlap(cand, lr, 2)) score += 50;
               if (score < bestScore) {
                 bestScore = score;
@@ -2009,6 +2607,15 @@
         }
       }
 
+      const q = state.searchQuery.trim().toLowerCase();
+      const searchMatchIds = new Set();
+      if (q) {
+        for (const n of activeMap.nodes) {
+          const hay = [n.title || '', n.kind || '', n.summary || '', n.boundary || '', ...(Array.isArray(n.locations) ? n.locations : [])].join(' ').toLowerCase();
+          if (hay.includes(q)) searchMatchIds.add(n.id);
+        }
+      }
+
       for (const [id, card] of nodeCardMap) {
         const node = mapNodeById.get(id);
         if (!node) continue;
@@ -2019,10 +2626,13 @@
           || (state.nodeFilter === 'measure' && (norm === 'measure' || norm === 'assumed'))
           || (state.nodeFilter === 'unverified' && norm === 'unverified');
 
+        const isSearchHit = q && searchMatchIds.has(id);
         card.classList.toggle('selected', id === sel);
+        card.classList.toggle('search-match', Boolean(isSearchHit));
+        const dimBySearch = Boolean(q && !isSearchHit);
         const dimByFilter = !matchesFilter;
-        const dimBySelection = state.nodeFilter === 'all' && sel && !connected.has(id);
-        card.classList.toggle('dimmed', Boolean(dimByFilter || dimBySelection));
+        const dimBySelection = !q && state.nodeFilter === 'all' && sel && !connected.has(id);
+        card.classList.toggle('dimmed', Boolean(dimBySearch || dimByFilter || dimBySelection));
       }
 
       for (const ref of edgeGroupRefs) {
@@ -2168,7 +2778,7 @@
                     style: 'height: 24px; padding: 0 7px; font-size: 10.5px;',
                     onClick: (ev) => {
                       ev.stopPropagation();
-                      openMap(locateTarget.mapId, locateTarget.node.id);
+                      openMap(locateTarget.mapId, locateTarget.node.id, true);
                     },
                   }, ui.locateOnMap)
                 : null,
@@ -2360,9 +2970,9 @@
     renderWorkflows();
     renderLedger();
 
-    window.addEventListener('resize', () => requestAnimationFrame(drawEdges));
+    window.addEventListener('resize', () => requestAnimationFrame(() => { fitToView(); drawEdges(); }));
     if (document.fonts && document.fonts.ready) {
-      document.fonts.ready.then(() => requestAnimationFrame(drawEdges));
+      document.fonts.ready.then(() => requestAnimationFrame(() => { fitToView(); drawEdges(); }));
     }
 
     // Keyboard shortcuts
@@ -2371,7 +2981,25 @@
       if (e.key === '1') setActiveTab('topology');
       else if (e.key === '2') setActiveTab('workflow');
       else if (e.key === '3') setActiveTab('ledger');
-      else if (state.tab === 'topology' && (e.key === '0' || e.key === 'Backspace') && maps.length > 1 && state.mapId !== maps[0].id) {
+      else if (state.tab === 'topology' && e.key === '/' && currentSearchInput) {
+        e.preventDefault();
+        currentSearchInput.focus();
+      } else if (state.tab === 'topology' && (e.key === 'f' || e.key === 'F')) {
+        e.preventDefault();
+        toggleFullscreen();
+      } else if (e.key === 'Escape' && state.fullscreen) {
+        e.preventDefault();
+        toggleFullscreen(false);
+      } else if (state.tab === 'topology' && (e.key === '+' || e.key === '=')) {
+        e.preventDefault();
+        zoomAroundViewportCenter(1.2);
+      } else if (state.tab === 'topology' && e.key === '-') {
+        e.preventDefault();
+        zoomAroundViewportCenter(0.82);
+      } else if (state.tab === 'topology' && (e.key === 'r' || e.key === 'R')) {
+        e.preventDefault();
+        fitToView();
+      } else if (state.tab === 'topology' && (e.key === '0' || e.key === 'Backspace') && maps.length > 1 && state.mapId !== maps[0].id) {
         e.preventDefault();
         openMap(maps[0].id);
       } else if (state.tab === 'workflow' && workflows.length) {

@@ -32,14 +32,15 @@ If the user asks to skip questions and assume sensible defaults, state those ass
 ## 4. Standalone HTML JSON contract (`#arch-data`) and depth scaling
 
 - **Depth scaling (do not flatten large systems into 5–7 vague boxes):**
+  - Keep **in-chat Mermaid** concise (`8–12` nodes max per diagram) so chat remains scannable, while letting the **standalone Pan & Zoom HTML canvas** represent the real breadth of medium and large systems.
   - For a **small or single-flow scope**, one overview map (`6–12` nodes) plus `1–2` workflows (`4–8` steps) is sufficient.
-  - For **medium/large codebases or full greenfield application designs**, populate **`maps[]` with multi-level drill-down**:
-    1. `maps[0]` (`System Overview`): `6–12` top-level subsystems, trust boundaries, data stores, and external integrations—in Review mode, account for the complete live subsystem inventory (from [scan-codebase.mjs](../scripts/scan-codebase.mjs) when available, grouping related modules cleanly if 12+ domains exist so no active domain disappears), with complex subsystem nodes setting `"drilldownMapId": "<subsystem-map-id>"` (and optional `"workflowId"`).
-    2. `maps[1..N]` (`2–6+` Subsystem Detail Maps, scaling with the inspected critical domains): each detail map unpacks that subsystem's internal stages end to end (`6–12` granular nodes per map: entrypoints, auth/policy guards, domain services, DB tables/RPCs/constraints, queues/DLQs, external clients).
-    3. `workflows[]` (`2–5+` multi-stage workflows, `5–14` concrete stages each): trace every material hop from trigger through validation, state writes, async handoffs, and failure/retry/recovery behavior.
+  - For **medium/large codebases or full greenfield application designs**, populate **`maps[]` with multi-level drill-down** using the wide Pan & Zoom canvas:
+    1. `maps[0]` (`System Overview`): **`10–24` top-level components across `4–7` runtime/trust lanes**—in Review mode, account for the complete live subsystem inventory (from [scan-codebase.mjs](../scripts/scan-codebase.mjs) when available) covering ingress/auth, every active domain/subsystem, data stores/schemas, workers/queues/cron, and external integrations. Dense lanes (`6+` nodes, or set optional `"columns": 2` / `3` on a lane) automatically expand into multi-column grids so large maps stay spacious and never become narrow vertical towers. Set `"drilldownMapId": "<subsystem-map-id>"` (and optional `"workflowId"`) on complex subsystems.
+    2. `maps[1..N]` (**`3–8+` Subsystem Detail Maps**, scaling proportionally with the inspected critical domains): each detail map unpacks that subsystem's internal architecture end to end (`8–18` granular nodes per map: concrete routes/actions/controllers, auth/RBAC guards, services, specific DB tables/RLS policies/`SECURITY DEFINER` RPCs, exchanges/queues/DLQs, external API clients), allowing large multi-module reports to present **`40–100+` concrete, `file:line`-backed components** cleanly across drill-down layers.
+    3. `workflows[]` (`3–6+` multi-stage workflows, `6–14` concrete stages each): trace every material hop from trigger through validation, state writes, async handoffs, and failure/retry/recovery behavior.
   - Keep edge labels short (`<= 20` chars) so SVG connectors stay crisp. Single-map top-level `lanes`/`nodes`/`edges` also remains supported for small single-flow reports.
 
-Populate `<script id="arch-data" type="application/json">` in the user's language (override `ui` labels to match the user's language; omit `ui` for English defaults). Keep `stats` strictly factual (counts of maps, components, workflows, or findings—never invented scores).
+Populate `<script id="arch-data" type="application/json">` in the user's language (override `ui` labels—including optional `searchPlaceholder`, `fitView`, `fullscreen`, `exitFullscreen`, `toggleInspector`—to match the user's language; omit `ui` for English defaults). Keep `stats` strictly factual (counts of maps, components, workflows, or findings—never invented scores).
 
 ```json
 {
@@ -47,7 +48,11 @@ Populate `<script id="arch-data" type="application/json">` in the user's languag
   "ui": {
     "modeReview": "Localized header tag (optional)",
     "overviewMap": "Localized overview map title (optional)",
-    "drillDown": "Localized drill-down badge (optional)"
+    "drillDown": "Localized drill-down badge (optional)",
+    "searchPlaceholder": "Localized component search placeholder (optional)",
+    "fitView": "Fit (optional)",
+    "fullscreen": "Fullscreen (optional)",
+    "toggleInspector": "Inspector (optional)"
   },
   "meta": {
     "title": "Short system title",
@@ -61,9 +66,9 @@ Populate `<script id="arch-data" type="application/json">` in the user's languag
     {
       "id": "overview",
       "title": "System Overview",
-      "summary": "Bird's-eye trust boundaries; click a subsystem to drill down.",
+      "summary": "Bird's-eye trust boundaries; pan/zoom or click a subsystem to drill down.",
       "workflowId": "optional-default-workflow-id",
-      "lanes": [{ "id": "ingress", "title": "Trust / Runtime Zone", "boundaryNote": "Short boundary rule" }],
+      "lanes": [{ "id": "ingress", "title": "Trust / Runtime Zone", "boundaryNote": "Short boundary rule", "columns": 1 }],
       "nodes": [
         {
           "id": "billing_sub",
