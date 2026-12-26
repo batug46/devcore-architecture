@@ -185,32 +185,41 @@
 
     /* Stats strip */
     .stats-strip {
-      display: flex;
-      flex-wrap: wrap;
+      flex: 1 1 100%;
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
       gap: 10px;
-      margin-top: 14px;
+      margin-top: 2px;
     }
 
     .stat-pill {
-      display: inline-flex;
-      align-items: baseline;
-      gap: 8px;
-      padding: 6px 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+      min-width: 0;
+      padding: 10px 13px;
       border: 1px solid var(--border);
+      border-left: 2px solid rgba(88, 166, 255, 0.55);
       border-radius: var(--radius-sm);
       background: var(--panel);
     }
 
     .stat-value {
       font-family: var(--font-mono);
-      font-size: 13px;
-      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      font-size: 14.5px;
+      font-weight: 650;
       color: var(--fg);
+      line-height: 1.25;
+      letter-spacing: -0.01em;
     }
 
     .stat-label {
       font-size: 12px;
       color: var(--fg-muted);
+      line-height: 1.35;
     }
 
     /* Nav tabs */
@@ -255,13 +264,6 @@
     }
     .tab.active .tab-num { color: var(--accent); }
 
-    .kbd-hint {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--fg-subtle);
-      padding-bottom: 8px;
-    }
-
     .view-section { display: none; }
     .view-section.active { display: block; }
 
@@ -287,64 +289,139 @@
     .status-defect, .status-risk { color: var(--risk); background: var(--risk-soft); border-color: rgba(248, 81, 73, 0.32); }
     .status-unverified { color: var(--unverified); background: var(--unverified-soft); border: 1px dashed var(--unverified); }
 
-    /* Map Layer Switcher Bar */
-    .map-bar {
+    /* Map Navigator */
+    .map-nav {
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
+      flex-direction: column;
       gap: 10px;
-      padding: 10px 12px;
+      padding: 12px 14px;
       margin-bottom: 12px;
       border: 1px solid var(--border);
       border-radius: var(--radius);
       background: var(--panel);
     }
 
-    .map-pills {
+    .map-nav-head {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 6px;
+      justify-content: space-between;
+      gap: 10px 16px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .map-nav-head:last-child {
+      padding-bottom: 0;
+      border-bottom: none;
     }
 
-    .map-pill {
-      display: inline-flex;
+    .map-active-info {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+      flex: 1 1 320px;
+    }
+
+    .map-active-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .map-active-title {
+      font-size: 13.5px;
+      font-weight: 650;
+      color: var(--fg);
+      letter-spacing: -0.01em;
+    }
+
+    .map-nav-actions {
+      display: flex;
       align-items: center;
       gap: 6px;
-      height: 28px;
-      padding: 0 9px;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      background: var(--card);
-      color: var(--fg-muted);
+      flex-shrink: 0;
+    }
+
+    .map-step-counter {
       font-family: var(--font-mono);
       font-size: 11px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+      color: var(--fg-muted);
+      min-width: 44px;
+      text-align: center;
     }
-    .map-pill:hover { border-color: var(--border-strong); color: var(--fg); }
-    .map-pill.active {
-      border-color: var(--accent);
-      background: var(--accent-soft);
+
+    .map-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+      gap: 8px;
+    }
+
+    .map-card {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-left-width: 3px;
+      border-radius: var(--radius-sm);
+      background: var(--card);
       color: var(--fg);
-      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color 120ms ease, background 120ms ease;
     }
-    .map-pill-idx { color: var(--fg-subtle); font-size: 10.5px; }
-    .map-pill.active .map-pill-idx { color: var(--accent); }
+    .map-card:hover {
+      border-color: var(--border-strong);
+      background: var(--card-hover);
+    }
+    .map-card.active {
+      border-color: var(--accent);
+      border-left-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .map-card-meta {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: var(--fg-subtle);
+    }
+    .map-card.active .map-card-meta { color: var(--accent); }
+
+    .map-card-count {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--fg-subtle);
+      text-transform: none;
+      font-weight: 500;
+    }
+
+    .map-card-title {
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--fg);
+      line-height: 1.3;
+    }
+
     .map-risk-dot {
       width: 6px;
       height: 6px;
       border-radius: 50%;
       background: var(--risk);
       flex-shrink: 0;
-    }
-
-    .map-summary {
-      font-size: 12.5px;
-      color: var(--fg-muted);
-      margin: 0 0 12px;
     }
 
     /* Toolbar */
@@ -712,11 +789,11 @@
 
     .node-kind {
       font-family: var(--font-mono);
-      font-size: 10px;
+      font-size: 10.5px;
       font-weight: 600;
       letter-spacing: 0.04em;
       text-transform: uppercase;
-      color: var(--fg-subtle);
+      color: var(--fg-muted);
     }
 
     .node-title {
@@ -788,18 +865,22 @@
 
     .inspector-block-title {
       font-family: var(--font-mono);
-      font-size: 10.5px;
-      font-weight: 600;
-      letter-spacing: 0.05em;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
       text-transform: uppercase;
-      color: var(--fg-subtle);
-      margin: 0 0 6px;
+      color: var(--fg);
+      border-left: 2px solid var(--accent);
+      padding-left: 8px;
+      margin: 0 0 8px;
+      line-height: 1.3;
     }
 
     .inspector-text {
       margin: 0;
       font-size: 13px;
       color: var(--fg-muted);
+      line-height: 1.55;
     }
 
     .chip-list {
@@ -1338,7 +1419,6 @@
     @media (max-width: 960px) {
       .app { padding: 14px 14px 36px; }
       .step-grid, .finding-meta, .two-col, .three-col, .lang-grid { grid-template-columns: 1fr; }
-      .kbd-hint { display: none; }
     }
 
     @media print {
@@ -1357,7 +1437,7 @@
         --risk: #cf222e;
         --edge-default: #64748b;
       }
-      .header-actions, .nav-bar, .toolbar, .stepper-controls, .map-bar, .canvas-hud, .search-wrap, .search-results { display: none !important; }
+      .header-actions, .nav-bar, .toolbar, .stepper-controls, .map-bar, .map-nav, .canvas-hud, .search-wrap, .search-results { display: none !important; }
       .view-section { display: block !important; margin-bottom: 24px; page-break-inside: avoid; }
       .topology-layout { grid-template-columns: 1fr; }
       .stage-viewport { background-image: none; overflow: visible !important; height: auto !important; }
@@ -1593,7 +1673,90 @@
     }
 
     const mode = data.mode === 'design' ? 'design' : 'review';
-    const defaultUi = {
+    (() => {
+      const explicitLang = typeof data.lang === 'string' && data.lang.trim() ? data.lang.trim() : '';
+      if (explicitLang) {
+        document.documentElement.lang = explicitLang;
+      } else {
+        const sampleText = [data.meta?.title || '', data.meta?.thesis || '', Object.values(data.ui || {}).join(' ')].join(' ');
+        if (/[ğüşöçıİĞÜŞÖÇ]/.test(sampleText)) document.documentElement.lang = 'tr';
+      }
+    })();
+    const isTrDoc = document.documentElement.lang === 'tr';
+    const defaultUi = isTrDoc ? {
+      modeReview: 'İNCELEME // MİMARİ RÖNTGEN',
+      modeDesign: 'TASARIM // SİSTEM VE DİL MİMARİSİ PLANI',
+      overviewMap: 'Sistem Genel Görünümü',
+      backToOverview: '← Genel Görünüm',
+      drillDown: 'Alt sisteme in ↘',
+      openSubsystemMap: 'Alt Sistem Haritasını Aç →',
+      traceWorkflow: 'İş Akışını İzle →',
+      locateOnMap: 'Haritada Göster →',
+      clearSelection: 'Tüm Bağlantıları Göster',
+      tabTopology: 'Topoloji ve Sınırlar',
+      tabLanguages: 'Dil ve Teknoloji Akışı',
+      tabWorkflow: 'İş Akışı ve Hata İzleme',
+      tabLedgerReview: 'Bulgular ve Yol Haritası',
+      tabLedgerDesign: 'Seçenekler, Değişmezler ve Ölçekleme',
+      lblPolyglotRationale: 'Teknoloji Yığını Stratejisi',
+      lblOwnership: 'Sorumluluk Alanı',
+      lblForbidden: 'Burada Yasak',
+      lblWhyLanguage: 'Neden Bu Teknoloji Seçildi',
+      lblTradeoff: 'Alternatife Göre Trade-Off',
+      lblContract: 'Katmanlar Arası Kontrat ve Tip Güvenliği',
+      lblGuardrails: 'Kritik Koruma Kuralları',
+      secLanguageContracts: 'Katmanlar Arası Kontrat ve Veri Akışı Matrisi',
+      colFromLang: 'Kaynak Katman / Teknoloji',
+      colToLang: 'Hedef Katman / Teknoloji',
+      colProtocol: 'Protokol ve İletim',
+      colTypeSafety: 'Şema ve Tip Güvenliği',
+      colFailureRule: 'Timeout, Retry ve Hata Kuralı',
+      themeDark: 'KOYU',
+      themeLight: 'AÇIK',
+      printBtn: 'YAZDIR / PDF',
+      searchPlaceholder: 'Bileşen veya kural ara (/)',
+      searchMatches: 'Eşleşmeler',
+      fitView: 'Sığdır',
+      fullscreen: 'Tam Ekran',
+      exitFullscreen: 'Tam Ekrandan Çık',
+      toggleInspector: 'Detay Paneli',
+      filterAll: 'Tümü',
+      filterRisk: mode === 'design' ? 'Kritik Sınırlar' : 'Kusurlar',
+      filterMeasure: mode === 'design' ? 'Varsayımlar' : 'Ölçüm Gerekli',
+      filterUnverified: 'Doğrulanacak',
+      filterVerified: mode === 'design' ? 'Ana Bileşen' : 'Doğrulandı',
+      legendSolid: 'Doğrulanan / Birincil',
+      legendRisk: 'Risk / Kırılma Noktası',
+      legendDashed: 'Asenkron / Doğrulanacak',
+      inspectorEmpty: 'Sınır, kanıt ve bağlantı detaylarını görmek için haritadan bir bileşen seçin.',
+      lblBoundary: mode === 'design' ? 'Görev ve Güvenlik Sınırı' : 'Görev ve Güven Sınırı',
+      lblLocations: mode === 'design' ? 'Teknik Kontrat ve Kurallar' : 'Kod Konumu (dosya:satır)',
+      lblConnections: 'Veri Akışı ve Bağlantılar',
+      lblNotes: mode === 'design' ? 'Kritik Kısıtlar ve Notlar' : 'Riskler ve Teknik Notlar',
+      prevStep: 'Önceki',
+      nextStep: 'Sonraki',
+      showAllSteps: 'Tüm Adımlar',
+      normalPath: 'Normal Akış ve Durum Değişimi',
+      failurePath: 'Hata, Retry ve Kurtarma',
+      secFindings: 'Öncelikli Bulgular',
+      secKeep: 'Korunması Gereken Kararlar',
+      secNextSteps: 'Sıralı İyileştirme Adımları',
+      secOutOfScope: 'Kapsam Dışı / İncelenmeyenler',
+      secInvariants: 'Değişmez Kurallar (Invariants)',
+      secAssumptions: 'Açık Varsayımlar',
+      secOptions: 'Mimari Seçenekler ve Trade-Off Analizi',
+      secBuildOrder: 'Uygulama ve Doğrulama Sırası',
+      secTriggers: 'Ölçekleme ve Evrim Eşikleri',
+      colOption: 'Seçenek',
+      colEffort: 'Geliştirme Eforu',
+      colCost: 'İşletim Maliyeti',
+      colSecurity: 'Güvenlik ve Tutarlılık',
+      colFailure: 'Hata Davranışı',
+      colAdapt: 'Esneklik',
+      recommendedTag: 'ÖNERİLEN',
+      lblImpact: 'Etki',
+      lblRecommendation: 'Öneri',
+    } : {
       modeReview: 'REVIEW // ARCHITECTURE X-RAY',
       modeDesign: 'DESIGN // SYSTEM BLUEPRINT',
       overviewMap: 'System Overview',
@@ -1624,7 +1787,6 @@
       themeDark: 'DARK',
       themeLight: 'LIGHT',
       printBtn: 'PRINT / PDF',
-      kbdHint: 'Keys: 1-3 views · / search · +/- zoom · f fullscreen · 0 overview',
       searchPlaceholder: 'Search components (/)',
       searchMatches: 'Matches',
       fitView: 'Fit',
@@ -1640,10 +1802,10 @@
       legendRisk: 'Risk / Breakpoint',
       legendDashed: 'Async / Unverified',
       inspectorEmpty: 'Select a component on the schematic to inspect its boundary, evidence, and connections.',
-      lblBoundary: 'Boundary & Responsibility',
-      lblLocations: mode === 'design' ? 'Contracts & Invariants' : 'Code Evidence',
-      lblConnections: 'Connections',
-      lblNotes: 'Notes & Risks',
+      lblBoundary: mode === 'design' ? 'Role & Security Boundary' : 'Role & Trust Boundary',
+      lblLocations: mode === 'design' ? 'Technical Contracts & Rules' : 'Code Locations (file:line)',
+      lblConnections: 'Data Flow & Connections',
+      lblNotes: mode === 'design' ? 'Key Constraints & Notes' : 'Risks & Technical Notes',
       prevStep: 'Prev',
       nextStep: 'Next',
       showAllSteps: 'All Steps',
@@ -1799,9 +1961,9 @@
         modeRow,
         el('h1', { text: meta.title || 'Architecture Report' }),
         meta.thesis ? el('p', { class: 'thesis', text: meta.thesis }) : null,
-        statsStrip,
       ]),
       el('div', { class: 'header-actions' }, [themeBtn, printBtn]),
+      statsStrip,
     ]);
 
     // Tabs
@@ -1867,7 +2029,6 @@
         tabButtons.set(t.id, b);
         return b;
       })),
-      el('div', { class: 'kbd-hint', text: ui.kbdHint }),
     ]);
 
     // === VIEW 1: MULTI-LEVEL TOPOLOGY ===
@@ -2063,34 +2224,67 @@
       const activeMap = getActiveMap();
       const mapNodes = activeMap.nodes;
 
-      // Map Layer Switcher Bar (when multiple maps exist)
+      // Map Navigator (when multiple maps exist)
       if (maps.length > 1) {
-        const pills = el('div', { class: 'map-pills' }, maps.map((m, idx) => {
+        const isTr = document.documentElement.lang === 'tr';
+        const activeIdx = Math.max(0, maps.findIndex((m) => m.id === activeMap.id));
+        const roleOverview = ui.mapRoleOverview || (isTr ? 'GENEL HARİTA' : 'OVERVIEW');
+        const roleSub = ui.mapRoleSub || (isTr ? 'ALT HARİTA' : 'SUBSYSTEM');
+        const unitLabel = ui.mapNodeUnit || (isTr ? 'bileşen' : 'nodes');
+
+        const navHead = el('div', { class: 'map-nav-head' }, [
+          el('div', { class: 'map-active-info' }, [
+            el('div', { class: 'map-active-top' }, [
+              activeIdx > 0
+                ? el('button', { type: 'button', class: 'btn', style: 'height:24px;padding:0 8px;', onClick: () => openMap(maps[0].id) }, ui.backToOverview)
+                : null,
+              el('span', { class: 'map-active-title', text: `${String(activeIdx).padStart(2, '0')} · ${activeMap.title}` }),
+            ]),
+          ]),
+          el('div', { class: 'map-nav-actions' }, [
+            el('button', {
+              type: 'button',
+              class: 'btn',
+              disabled: activeIdx <= 0 ? 'disabled' : null,
+              title: isTr ? 'Önceki harita' : 'Previous map',
+              onClick: () => openMap(maps[Math.max(0, activeIdx - 1)].id),
+            }, '◀'),
+            el('span', { class: 'map-step-counter', text: `${activeIdx + 1} / ${maps.length}` }),
+            el('button', {
+              type: 'button',
+              class: 'btn',
+              disabled: activeIdx >= maps.length - 1 ? 'disabled' : null,
+              title: isTr ? 'Sonraki harita' : 'Next map',
+              onClick: () => openMap(maps[Math.min(maps.length - 1, activeIdx + 1)].id),
+            }, '▶'),
+            activeMap.workflowId && workflows.some((w) => w.id === activeMap.workflowId)
+              ? el('button', { type: 'button', class: 'btn btn-primary', onClick: () => openWorkflowById(activeMap.workflowId) }, ui.traceWorkflow)
+              : null,
+          ]),
+        ]);
+
+        const mapGrid = el('div', { class: 'map-grid' }, maps.map((m, idx) => {
           const hasRisk = m.nodes.some((n) => statusNorm(n.status) === 'defect');
+          const roleText = idx === 0
+            ? `00 · ${roleOverview}`
+            : `${String(idx).padStart(2, '0')} · ${roleSub}`;
           return el('button', {
             type: 'button',
-            class: `map-pill ${m.id === activeMap.id ? 'active' : ''}`,
+            class: `map-card ${m.id === activeMap.id ? 'active' : ''}`,
             onClick: () => openMap(m.id),
           }, [
-            el('span', { class: 'map-pill-idx', text: String(idx).padStart(2, '0') }),
-            m.title,
-            hasRisk ? el('span', { class: 'map-risk-dot', title: 'Contains defect/risk' }) : null,
+            el('div', { class: 'map-card-meta' }, [
+              el('span', { text: roleText }),
+              el('span', { class: 'map-card-count' }, [
+                `${m.nodes.length} ${unitLabel}`,
+                hasRisk ? el('span', { class: 'map-risk-dot', title: isTr ? 'Risk/kusur içeriyor' : 'Contains defect/risk' }) : null,
+              ]),
+            ]),
+            el('div', { class: 'map-card-title', text: m.title }),
           ]);
         }));
 
-        const rightControls = el('div', { class: 'filter-group' }, [
-          activeMap.id !== maps[0].id
-            ? el('button', { type: 'button', class: 'btn', onClick: () => openMap(maps[0].id) }, ui.backToOverview)
-            : null,
-          activeMap.workflowId && workflows.some((w) => w.id === activeMap.workflowId)
-            ? el('button', { type: 'button', class: 'btn btn-primary', onClick: () => openWorkflowById(activeMap.workflowId) }, ui.traceWorkflow)
-            : null,
-        ]);
-
-        topologySection.appendChild(el('div', { class: 'map-bar' }, [pills, rightControls]));
-        if (activeMap.summary) {
-          topologySection.appendChild(el('p', { class: 'map-summary', text: activeMap.summary }));
-        }
+        topologySection.appendChild(el('div', { class: 'map-nav' }, [navHead, mapGrid]));
       }
 
       // Filter, Search & Legend toolbar
@@ -2961,18 +3155,9 @@
 
       const wf = workflows[state.workflowIndex] || workflows[0];
       const steps = Array.isArray(wf.steps) ? wf.steps : [];
-
-      const wfSelect = el('div', { class: 'filter-group' }, workflows.map((item, idx) =>
-        el('button', {
-          type: 'button',
-          class: `btn ${idx === state.workflowIndex ? 'active' : ''}`,
-          onClick: () => {
-            state.workflowIndex = idx;
-            state.stepIndex = -1;
-            renderWorkflows();
-          },
-        }, `${item.title || `Workflow ${idx + 1}`} (${(item.steps || []).length})`)
-      ));
+      const isTr = document.documentElement.lang === 'tr';
+      const wfRole = ui.workflowRole || (isTr ? 'İŞ AKIŞI' : 'WORKFLOW');
+      const stepUnit = ui.stepUnit || (isTr ? 'adım' : 'steps');
 
       const prevBtn = el('button', {
         type: 'button',
@@ -3004,22 +3189,52 @@
       }, ui.showAllSteps);
 
       const counterText = state.stepIndex < 0
-        ? `${steps.length} steps`
+        ? `${steps.length} ${stepUnit}`
         : `${String(state.stepIndex + 1).padStart(2, '0')} / ${String(steps.length).padStart(2, '0')}`;
 
-      workflowSection.appendChild(el('div', { class: 'workflow-bar' }, [
-        wfSelect,
-        el('div', { class: 'stepper-controls' }, [
+      const wfNavHead = el('div', { class: 'map-nav-head' }, [
+        el('div', { class: 'map-active-info' }, [
+          el('div', { class: 'map-active-top' }, [
+            el('span', {
+              class: 'map-active-title',
+              text: `${String(state.workflowIndex + 1).padStart(2, '0')} · ${wf.title || `${isTr ? 'İş Akışı' : 'Workflow'} ${state.workflowIndex + 1}`}`,
+            }),
+          ]),
+        ]),
+        el('div', { class: 'map-nav-actions' }, [
           allBtn,
           prevBtn,
-          el('span', { class: 'step-counter', text: counterText }),
+          el('span', { class: 'map-step-counter', text: counterText }),
           nextBtn,
         ]),
-      ]));
+      ]);
 
-      if (wf.summary) {
-        workflowSection.appendChild(el('p', { class: 'thesis', style: 'margin-bottom: 12px;', text: wf.summary }));
-      }
+      const wfGrid = workflows.length > 1
+        ? el('div', { class: 'map-grid' }, workflows.map((item, idx) => {
+            const itemSteps = Array.isArray(item.steps) ? item.steps : [];
+            const hasRisk = itemSteps.some((s) => statusNorm(s.status) === 'defect');
+            return el('button', {
+              type: 'button',
+              class: `map-card ${idx === state.workflowIndex ? 'active' : ''}`,
+              onClick: () => {
+                state.workflowIndex = idx;
+                state.stepIndex = -1;
+                renderWorkflows();
+              },
+            }, [
+              el('div', { class: 'map-card-meta' }, [
+                el('span', { text: `${String(idx + 1).padStart(2, '0')} · ${wfRole}` }),
+                el('span', { class: 'map-card-count' }, [
+                  `${itemSteps.length} ${stepUnit}`,
+                  hasRisk ? el('span', { class: 'map-risk-dot', title: isTr ? 'Risk/kusur içeriyor' : 'Contains defect/risk' }) : null,
+                ]),
+              ]),
+              el('div', { class: 'map-card-title', text: item.title || `${isTr ? 'İş Akışı' : 'Workflow'} ${idx + 1}` }),
+            ]);
+          }))
+        : null;
+
+      workflowSection.appendChild(el('div', { class: 'map-nav' }, [wfNavHead, wfGrid]));
 
       const rail = el('div', { class: 'workflow-rail' });
       steps.forEach((step, idx) => {
