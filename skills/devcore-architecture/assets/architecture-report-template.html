@@ -1725,10 +1725,12 @@
       filterMeasure: mode === 'design' ? 'Varsayımlar' : 'Ölçüm Gerekli',
       filterUnverified: 'Doğrulanacak',
       filterVerified: mode === 'design' ? 'Ana Bileşen' : 'Doğrulandı',
-      legendSolid: 'Doğrulanan / Birincil',
-      legendRisk: 'Risk / Kırılma Noktası',
-      legendDashed: 'Asenkron / Doğrulanacak',
+      legendSolid: mode === 'design' ? 'Senkron / Birincil' : 'Doğrulanan / Birincil',
+      legendRisk: mode === 'design' ? 'Kritik Kısıt / Bariyer' : 'Risk / Kırılma Noktası',
+      legendDashed: mode === 'design' ? 'Asenkron / Yedek Yol' : 'Asenkron / Doğrulanacak',
       inspectorEmpty: 'Sınır, kanıt ve bağlantı detaylarını görmek için haritadan bir bileşen seçin.',
+      emptyFindings: 'Seçili filtreyle eşleşen bulgu yok.',
+      emptyWorkflows: 'İş akışı kaydı bulunmuyor.',
       lblBoundary: mode === 'design' ? 'Görev ve Güvenlik Sınırı' : 'Görev ve Güven Sınırı',
       lblLocations: mode === 'design' ? 'Teknik Kontrat ve Kurallar' : 'Kod Konumu (dosya:satır)',
       lblConnections: 'Veri Akışı ve Bağlantılar',
@@ -1798,10 +1800,12 @@
       filterMeasure: mode === 'design' ? 'Assumed' : 'Measure',
       filterUnverified: 'Unverified',
       filterVerified: mode === 'design' ? 'Core' : 'Verified',
-      legendSolid: 'Verified / Primary',
-      legendRisk: 'Risk / Breakpoint',
-      legendDashed: 'Async / Unverified',
+      legendSolid: mode === 'design' ? 'Sync / Primary' : 'Verified / Primary',
+      legendRisk: mode === 'design' ? 'Critical Constraint' : 'Risk / Breakpoint',
+      legendDashed: mode === 'design' ? 'Async / Fallback' : 'Async / Unverified',
       inspectorEmpty: 'Select a component on the schematic to inspect its boundary, evidence, and connections.',
+      emptyFindings: 'No findings match the active filter.',
+      emptyWorkflows: 'No workflow trace provided.',
       lblBoundary: mode === 'design' ? 'Role & Security Boundary' : 'Role & Trust Boundary',
       lblLocations: mode === 'design' ? 'Technical Contracts & Rules' : 'Code Locations (file:line)',
       lblConnections: 'Data Flow & Connections',
@@ -1833,14 +1837,41 @@
     const ui = Object.assign({}, defaultUi, data.ui || {});
 
     const statusNorm = (s) => {
-      const v = String(s || '').toLowerCase();
-      if (['defect', 'risk', 'p0'].includes(v)) return 'defect';
-      if (['measure', 'assumed', 'warn'].includes(v)) return 'measure';
-      if (['unverified', 'unknown'].includes(v)) return 'unverified';
-      if (['boundary'].includes(v)) return 'boundary';
-      if (['core'].includes(v)) return 'core';
-      return 'verified';
+      const v = String(s || '').trim().toLowerCase();
+      if (['defect', 'risk', 'p0', 'bug', 'critical'].includes(v)) return 'defect';
+      if (['boundary', 'constraint', 'guardrail', 'external', 'trust-boundary'].includes(v)) return 'boundary';
+      if (['measure', 'assumed', 'assumption', 'warn', 'p1', 'p2'].includes(v)) return 'measure';
+      if (['unverified', 'unknown', 'dead', 'archived'].includes(v)) return 'unverified';
+      if (['core', 'primary'].includes(v)) return 'core';
+      return mode === 'design' ? 'core' : 'verified';
     };
+
+    const matchesNodeFilter = (norm, filterId) => {
+      if (filterId === 'all') return true;
+      if (mode === 'design') {
+        if (filterId === 'boundary') return norm === 'boundary' || norm === 'defect';
+        if (filterId === 'measure') return norm === 'measure';
+        if (filterId === 'unverified') return norm === 'unverified';
+        if (filterId === 'core') return norm === 'core' || norm === 'verified';
+        return true;
+      }
+      if (filterId === 'defect') return norm === 'defect';
+      if (filterId === 'measure') return norm === 'measure';
+      if (filterId === 'unverified') return norm === 'unverified';
+      if (filterId === 'verified') return norm === 'verified' || norm === 'core' || norm === 'boundary';
+      return true;
+    };
+
+    const nodeSearchHaystack = (n) => [
+      n.title || '',
+      n.kind || '',
+      n.statusLabel || '',
+      n.summary || '',
+      n.boundary || '',
+      ...(Array.isArray(n.locations) ? n.locations : []),
+      ...(Array.isArray(n.contracts) ? n.contracts : []),
+      ...(Array.isArray(n.notes) ? n.notes : []),
+    ].join(' ').toLowerCase();
 
     const statusBadge = (status, label) => {
       const norm = statusNorm(status);
@@ -1981,11 +2012,21 @@
     const tabButtons = new Map();
     const viewContainers = new Map();
 
+    let pendingTopologyFit = false;
+
     const setActiveTab = (tabId) => {
       state.tab = tabId;
       for (const [id, btn] of tabButtons) btn.classList.toggle('active', id === tabId);
       for (const [id, sec] of viewContainers) sec.classList.toggle('active', id === tabId);
-      if (tabId === 'topology') requestAnimationFrame(drawEdges);
+      if (tabId === 'topology') {
+        requestAnimationFrame(() => {
+          if (pendingTopologyFit) {
+            pendingTopologyFit = false;
+            fitToView();
+          }
+          drawEdges();
+        });
+      }
     };
 
     const openMap = (targetMapId, selectNodeId = null, shouldFocus = false) => {
@@ -2047,6 +2088,8 @@
     let currentSearchInput = null;
     let currentSearchResultsEl = null;
     let currentResizeObserver = null;
+    let currentFilterButtons = new Map();
+    let currentClearSelectionBtn = null;
 
     function applyCanvasTransform() {
       if (!currentTopologyStage) return;
@@ -2088,6 +2131,7 @@
 
     function fitToView(padding = 24) {
       if (!currentStageViewport || !currentTopologyStage) return;
+      if (currentTopologyStage.offsetWidth === 0 || currentStageViewport.clientWidth === 0) return;
       const stageW = Math.max(1, currentTopologyStage.offsetWidth);
       const stageH = Math.max(1, currentTopologyStage.offsetHeight);
 
@@ -2160,14 +2204,7 @@
       for (let i = 0; i < maps.length; i += 1) {
         const m = maps[i];
         for (const n of m.nodes) {
-          const hay = [
-            n.title || '',
-            n.kind || '',
-            n.summary || '',
-            n.boundary || '',
-            ...(Array.isArray(n.locations) ? n.locations : []),
-          ].join(' ').toLowerCase();
-          if (hay.includes(q)) {
+          if (nodeSearchHaystack(n).includes(q)) {
             matches.push({ map: m, mapIdx: i, node: n });
           }
         }
@@ -2288,14 +2325,30 @@
       }
 
       // Filter, Search & Legend toolbar
-      const filterDefs = [
-        { id: 'all', label: ui.filterAll },
-        { id: 'defect', label: ui.filterRisk },
-        { id: 'measure', label: ui.filterMeasure },
-        { id: 'unverified', label: ui.filterUnverified },
-        { id: 'verified', label: ui.filterVerified },
-      ];
+      const rawFilterDefs = mode === 'design'
+        ? [
+            { id: 'all', label: ui.filterAll },
+            { id: 'boundary', label: ui.filterRisk },
+            { id: 'measure', label: ui.filterMeasure },
+            { id: 'unverified', label: ui.filterUnverified, hideWhenZero: true },
+            { id: 'core', label: ui.filterVerified },
+          ]
+        : [
+            { id: 'all', label: ui.filterAll },
+            { id: 'defect', label: ui.filterRisk },
+            { id: 'measure', label: ui.filterMeasure },
+            { id: 'unverified', label: ui.filterUnverified },
+            { id: 'verified', label: ui.filterVerified },
+          ];
+      const filterDefs = rawFilterDefs
+        .map((f) => ({
+          ...f,
+          count: mapNodes.filter((n) => matchesNodeFilter(statusNorm(n.status), f.id)).length,
+        }))
+        .filter((f) => !f.hideWhenZero || f.count > 0);
+      if (!filterDefs.some((f) => f.id === state.nodeFilter)) state.nodeFilter = 'all';
       const filterButtons = new Map();
+      currentFilterButtons = filterButtons;
 
       const searchInput = el('input', {
         type: 'text',
@@ -2350,29 +2403,45 @@
         }
       });
 
+      const clearSelectionBtn = el('button', {
+        type: 'button',
+        class: `btn ${state.selectedNodeId == null && state.nodeFilter === 'all' && !state.searchQuery.trim() ? 'active' : ''}`,
+        onClick: () => {
+          state.selectedNodeId = null;
+          state.nodeFilter = 'all';
+          for (const [id, btn] of filterButtons) btn.classList.toggle('active', id === 'all');
+          renderInspector();
+          updateTopologyHighlights();
+        },
+      }, ui.clearSelection);
+      currentClearSelectionBtn = clearSelectionBtn;
+
       const filterGroup = el('div', { class: 'filter-group' }, [
         ...filterDefs.map((f) => {
+          const isZero = f.id !== 'all' && f.count === 0;
           const b = el('button', {
             class: `btn ${f.id === state.nodeFilter ? 'active' : ''}`,
             type: 'button',
+            'data-filter': f.id,
+            disabled: isZero ? 'disabled' : null,
             onClick: () => {
               state.nodeFilter = f.id;
               for (const [id, btn] of filterButtons) btn.classList.toggle('active', id === f.id);
+              if (f.id !== 'all') {
+                const cur = mapNodes.find((n) => n.id === state.selectedNodeId);
+                if (!cur || !matchesNodeFilter(statusNorm(cur.status), f.id)) {
+                  const firstMatch = mapNodes.find((n) => matchesNodeFilter(statusNorm(n.status), f.id));
+                  state.selectedNodeId = firstMatch ? firstMatch.id : null;
+                  renderInspector();
+                }
+              }
               updateTopologyHighlights();
             },
-          }, f.label);
+          }, `${f.label} (${f.count})`);
           filterButtons.set(f.id, b);
           return b;
         }),
-        el('button', {
-          type: 'button',
-          class: `btn ${state.selectedNodeId == null ? 'active' : ''}`,
-          onClick: () => {
-            state.selectedNodeId = null;
-            renderInspector();
-            updateTopologyHighlights();
-          },
-        }, ui.clearSelection),
+        clearSelectionBtn,
         el('div', { class: 'search-wrap' }, [searchInput, clearSearchBtn]),
       ]);
 
@@ -2412,6 +2481,10 @@
             class: `node-card status-border-${norm}`,
             'data-node-id': n.id,
             onClick: () => {
+              if (state.nodeFilter !== 'all' && !matchesNodeFilter(norm, state.nodeFilter)) {
+                state.nodeFilter = 'all';
+                for (const [fid, btn] of currentFilterButtons) btn.classList.toggle('active', fid === 'all');
+              }
               state.selectedNodeId = n.id;
               renderInspector();
               updateTopologyHighlights();
@@ -2958,39 +3031,51 @@
       const searchMatchIds = new Set();
       if (q) {
         for (const n of activeMap.nodes) {
-          const hay = [n.title || '', n.kind || '', n.summary || '', n.boundary || '', ...(Array.isArray(n.locations) ? n.locations : [])].join(' ').toLowerCase();
-          if (hay.includes(q)) searchMatchIds.add(n.id);
+          if (nodeSearchHaystack(n).includes(q)) searchMatchIds.add(n.id);
         }
       }
 
+      const visibleIds = new Set();
       for (const [id, card] of nodeCardMap) {
         const node = mapNodeById.get(id);
         if (!node) continue;
         const norm = statusNorm(node.status);
-        const matchesFilter = state.nodeFilter === 'all'
-          || (state.nodeFilter === 'verified' && (norm === 'verified' || norm === 'core' || norm === 'boundary'))
-          || (state.nodeFilter === 'defect' && (norm === 'defect' || norm === 'risk'))
-          || (state.nodeFilter === 'measure' && (norm === 'measure' || norm === 'assumed'))
-          || (state.nodeFilter === 'unverified' && norm === 'unverified');
-
+        const matchesFilter = matchesNodeFilter(norm, state.nodeFilter);
         const isSearchHit = q && searchMatchIds.has(id);
-        card.classList.toggle('selected', id === sel);
-        card.classList.toggle('search-match', Boolean(isSearchHit));
         const dimBySearch = Boolean(q && !isSearchHit);
         const dimByFilter = !matchesFilter;
         const dimBySelection = !q && state.nodeFilter === 'all' && sel && !connected.has(id);
-        card.classList.toggle('dimmed', Boolean(dimBySearch || dimByFilter || dimBySelection));
+        const isDimmed = Boolean(dimBySearch || dimByFilter || dimBySelection);
+        if (!dimBySearch && !dimByFilter) visibleIds.add(id);
+        card.classList.toggle('selected', id === sel && !dimByFilter && !dimBySearch);
+        card.classList.toggle('search-match', Boolean(isSearchHit));
+        card.classList.toggle('dimmed', isDimmed);
+      }
+
+      const hasSubset = Boolean(q || state.nodeFilter !== 'all');
+      if (currentClearSelectionBtn) {
+        currentClearSelectionBtn.classList.toggle('active', state.selectedNodeId == null && !hasSubset);
       }
 
       for (const ref of edgeGroupRefs) {
-        const active = sel && (ref.edge.from === sel || ref.edge.to === sel);
-        ref.group.classList.toggle('highlighted', Boolean(active));
-        ref.group.classList.toggle('dimmed', Boolean(sel && !active));
-        ref.path.classList.toggle('highlighted', Boolean(active));
-        ref.path.classList.toggle('dimmed', Boolean(sel && !active));
+        let active = false;
+        let dimmed = false;
+        if (hasSubset) {
+          const touchesMatch = visibleIds.has(ref.edge.from) || visibleIds.has(ref.edge.to);
+          const bothMatch = visibleIds.has(ref.edge.from) && visibleIds.has(ref.edge.to);
+          const touchesSel = sel && visibleIds.has(sel) && (ref.edge.from === sel || ref.edge.to === sel);
+          active = Boolean(touchesSel || bothMatch);
+          dimmed = !touchesMatch;
+        } else if (sel) {
+          active = ref.edge.from === sel || ref.edge.to === sel;
+          dimmed = !active;
+        }
+        ref.group.classList.toggle('highlighted', active);
+        ref.group.classList.toggle('dimmed', dimmed);
+        ref.path.classList.toggle('highlighted', active);
+        ref.path.classList.toggle('dimmed', dimmed);
         if (ref.labelGroup) {
-          // Hide non-active edge labels completely when a node is selected to eliminate visual clutter
-          ref.labelGroup.style.display = sel && !active ? 'none' : '';
+          ref.labelGroup.style.display = dimmed ? 'none' : '';
         }
         if (active) {
           ref.path.setAttribute('marker-end', ref.isRisk ? 'url(#arrow-risk)' : 'url(#arrow-accent)');
@@ -3149,7 +3234,7 @@
     function renderWorkflows() {
       workflowSection.textContent = '';
       if (!workflows.length) {
-        workflowSection.appendChild(el('p', { class: 'empty-note', text: 'No workflow trace provided.' }));
+        workflowSection.appendChild(el('p', { class: 'empty-note', text: ui.emptyWorkflows }));
         return;
       }
 
@@ -3327,16 +3412,20 @@
           { id: 'defect', label: ui.filterRisk },
           { id: 'measure', label: ui.filterMeasure },
           { id: 'unverified', label: ui.filterUnverified },
-        ];
+        ].map((f) => ({
+          ...f,
+          count: findings.filter((item) => f.id === 'all' || statusNorm(item.status) === f.id).length,
+        }));
         const fBar = el('div', { class: 'filter-group' }, fFilters.map((f) =>
           el('button', {
             type: 'button',
             class: `btn ${state.findingFilter === f.id ? 'active' : ''}`,
+            disabled: f.id !== 'all' && f.count === 0 ? 'disabled' : null,
             onClick: () => {
               state.findingFilter = f.id;
               renderLedger();
             },
-          }, f.label)
+          }, `${f.label} (${f.count})`)
         ));
 
         const visibleFindings = findings.filter((f) =>
@@ -3365,7 +3454,7 @@
                   ]),
                 ]);
               }))
-            : el('p', { class: 'empty-note', text: 'No findings match the active filter.' }),
+            : el('p', { class: 'empty-note', text: ui.emptyFindings }),
         ]);
         stack.appendChild(findingsBox);
 
@@ -3477,7 +3566,13 @@
     renderWorkflows();
     renderLedger();
 
-    window.addEventListener('resize', () => requestAnimationFrame(() => { fitToView(); drawEdges(); }));
+    window.addEventListener('resize', () => {
+      if (state.tab !== 'topology') {
+        pendingTopologyFit = true;
+        return;
+      }
+      requestAnimationFrame(() => { fitToView(); drawEdges(); });
+    });
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => requestAnimationFrame(() => { fitToView(); drawEdges(); }));
     }

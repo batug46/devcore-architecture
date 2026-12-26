@@ -118,7 +118,7 @@ function countWords(text) {
   return trimmed ? trimmed.split(/\s+/).length : 0;
 }
 
-function validateHtmlReport(htmlPath, expects, errors) {
+function validateHtmlReport(htmlPath, expects, errors, targetDir = '') {
   const fullPath = resolve(htmlPath);
   if (!existsSync(fullPath)) {
     errors.push(`HTML report file not found: ${fullPath}`);
@@ -147,18 +147,18 @@ function validateHtmlReport(htmlPath, expects, errors) {
     if (!Array.isArray(parsed.workflows) || parsed.workflows.length === 0) {
       errors.push('HTML #arch-data missing non-empty array: workflows');
     }
+    const normalizedMaps = Array.isArray(parsed.maps) && parsed.maps.length > 0
+      ? parsed.maps
+      : [{ id: 'overview', title: 'Overview', lanes: parsed.lanes || [], nodes: parsed.nodes || [], edges: parsed.edges || [] }];
+    const mapIds = new Set(normalizedMaps.map((m) => m.id));
+    const allNodeIds = new Set();
+
     if (Array.isArray(parsed.maps) && parsed.maps.length > 0) {
-      const mapIds = new Set(parsed.maps.map((m) => m.id));
       for (const m of parsed.maps) {
         if (!m.id || !m.title) errors.push('HTML #arch-data map missing id or title.');
         for (const key of ['lanes', 'nodes', 'edges']) {
           if (!Array.isArray(m[key]) || m[key].length === 0) {
             errors.push(`HTML #arch-data map "${m.id || '?'}" missing non-empty array: ${key}`);
-          }
-        }
-        for (const n of m.nodes || []) {
-          if (n.drilldownMapId && !mapIds.has(n.drilldownMapId)) {
-            errors.push(`HTML #arch-data broken drilldownMapId: ${n.drilldownMapId}`);
           }
         }
       }
@@ -169,6 +169,37 @@ function validateHtmlReport(htmlPath, expects, errors) {
         }
       }
     }
+
+    for (const m of normalizedMaps) {
+      const laneIds = new Set((m.lanes || []).map((l) => l.id));
+      const localNodeIds = new Set((m.nodes || []).map((n) => n.id));
+      for (const n of m.nodes || []) {
+        allNodeIds.add(n.id);
+        if (!laneIds.has(n.lane)) {
+          errors.push(`HTML #arch-data map "${m.id}" node "${n.id}" references missing lane "${n.lane}".`);
+        }
+        if (n.drilldownMapId && !mapIds.has(n.drilldownMapId)) {
+          errors.push(`HTML #arch-data broken drilldownMapId: ${n.drilldownMapId}`);
+        }
+      }
+      for (const e of m.edges || []) {
+        if (!localNodeIds.has(e.from) || !localNodeIds.has(e.to)) {
+          errors.push(`HTML #arch-data map "${m.id}" edge references missing node: ${e.from} -> ${e.to}`);
+        }
+      }
+    }
+
+    for (const wf of parsed.workflows || []) {
+      for (const [idx, st] of (wf.steps || []).entries()) {
+        if (st.from && !allNodeIds.has(st.from)) {
+          errors.push(`HTML #arch-data workflow "${wf.id || '?'}" step ${idx + 1} unresolved from node: ${st.from}`);
+        }
+        if (st.to && !allNodeIds.has(st.to)) {
+          errors.push(`HTML #arch-data workflow "${wf.id || '?'}" step ${idx + 1} unresolved to node: ${st.to}`);
+        }
+      }
+    }
+
     if (parsed.languageFlow != null) {
       if (!Array.isArray(parsed.languageFlow.layers) || parsed.languageFlow.layers.length === 0) {
         errors.push('HTML #arch-data languageFlow must include non-empty layers array.');
@@ -177,6 +208,31 @@ function validateHtmlReport(htmlPath, expects, errors) {
           for (const key of ['tier', 'language', 'responsibility', 'whyChosen', 'contract']) {
             if (!layer[key] || !String(layer[key]).trim()) {
               errors.push(`HTML #arch-data languageFlow layer "${layer.language || '?'}" missing non-empty ${key}.`);
+            }
+          }
+          if (layer.nodeId && !allNodeIds.has(layer.nodeId)) {
+            errors.push(`HTML #arch-data languageFlow layer "${layer.language || '?'}" broken nodeId: ${layer.nodeId}`);
+          }
+        }
+      }
+    }
+
+    if (targetDir && parsed.mode === 'review' && Array.isArray(parsed.review?.findings)) {
+      const rootDir = resolve(targetDir);
+      for (const f of parsed.review.findings) {
+        for (const part of String(f.location || '').split(/\s*[·,]\s*/)) {
+          const locMatch = part.trim().match(/^([a-zA-Z0-9_./-]+\.[a-zA-Z0-9]+)(?::(\d+)(?:-(\d+))?)?/);
+          if (!locMatch) continue;
+          const [, relFile, startStr, endStr] = locMatch;
+          const targetFile = resolve(rootDir, relFile);
+          if (!existsSync(targetFile)) {
+            errors.push(`HTML review finding cites missing file in target-dir: ${relFile}`);
+          } else if (startStr) {
+            const lineCount = readFileSync(targetFile, 'utf8').split(/\r?\n/).length;
+            const s = Number(startStr);
+            const e = endStr ? Number(endStr) : s;
+            if (s < 1 || e > lineCount) {
+              errors.push(`HTML review finding line out of range (${relFile}:${startStr}${endStr ? '-' + endStr : ''}; file has ${lineCount} lines)`);
             }
           }
         }
@@ -236,7 +292,7 @@ try {
   }
 
   if (opts.html) {
-    validateHtmlReport(opts.html, opts.file ? [] : opts.expects, errors);
+    validateHtmlReport(opts.html, opts.file ? [] : opts.expects, errors, opts.targetDir);
   }
 
   if (opts.targetDir) {
