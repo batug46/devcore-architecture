@@ -1893,11 +1893,13 @@
       else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) setTheme('light');
     })();
 
+    const stripNumPrefix = (t) => String(t || '').replace(/^\s*\d{1,2}\s*[·.:—–-]\s*/, '').trim();
+
     // Normalize single-level or multi-level maps[]
     const maps = Array.isArray(data.maps) && data.maps.length
       ? data.maps.map((m, idx) => ({
           id: m.id || `map-${idx}`,
-          title: m.title || (idx === 0 ? ui.overviewMap : `Map ${idx}`),
+          title: stripNumPrefix(m.title) || (idx === 0 ? ui.overviewMap : `Map ${idx}`),
           summary: m.summary || '',
           workflowId: m.workflowId || null,
           lanes: Array.isArray(m.lanes) ? m.lanes : [],
@@ -1944,7 +1946,9 @@
         || (base.length >= 4 ? searchList.find((e) => e.titleLower.includes(base) || base.includes(e.titleLower)) : null)
         || null;
     }
-    const workflows = Array.isArray(data.workflows) ? data.workflows : [];
+    const workflows = Array.isArray(data.workflows)
+      ? data.workflows.map((w) => ({ ...w, title: stripNumPrefix(w.title) || w.title }))
+      : [];
 
     function defaultNodeForMap(mapObj) {
       if (!mapObj || !mapObj.nodes.length) return null;

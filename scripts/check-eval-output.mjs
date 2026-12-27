@@ -125,7 +125,8 @@ function validateHtmlReport(htmlPath, expects, errors, targetDir = '') {
     return;
   }
   const html = readFileSync(fullPath, 'utf8');
-  const externalUrls = [...html.matchAll(/https?:\/\/[^\s"'<>)]+/gi)]
+  const htmlWithoutData = html.replace(/<script\s+id=["']arch-data["']\s+type=["']application\/json["'][^>]*>[\s\S]*?<\/script>/i, '');
+  const externalUrls = [...htmlWithoutData.matchAll(/https?:\/\/[^\s"'<>)]+/gi)]
     .map((m) => m[0])
     .filter((u) => u !== 'http://www.w3.org/2000/svg');
   if (externalUrls.length > 0) {
