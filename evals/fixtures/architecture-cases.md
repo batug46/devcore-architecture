@@ -273,3 +273,21 @@ Task: Review this Apache Kafka order-stream pipeline and Redis dashboard cache b
 `cache/tenant-summary.ts:1`: Caches tenant dashboard totals in Redis under the key `"summary:latest"` (without `tenantId`) and invalidates cache entries on write by calling `await redis.keys("summary:*")`.
 
 The e-invoice API supports idempotency keys. No live broker lag metrics, production logs, or incident records are supplied.
+
+## Custom webhook, file upload, and cookie session review
+
+Task: Review this multi-tenant SaaS application's security boundaries for custom tenant webhooks, file attachments, and note updates before launch. Do not change files.
+
+`src/middleware/cors.ts:1`: Sets `Access-Control-Allow-Credentials: true` and echoes `req.headers.origin` directly into `Access-Control-Allow-Origin` on all `/api/*` routes. Authentication uses `HttpOnly; Secure; SameSite=Lax` session cookies with no `Origin` allowlist or CSRF token check on state-changing routes.
+
+`src/routes/webhooks-register.ts:1`: Authenticated tenants submit `{ targetUrl, signingSecret }` to `POST /api/webhooks/register`. It validates `targetUrl.startsWith('http')` only and inserts `signingSecret` as plaintext into `webhook_subscriptions`.
+
+`src/workers/webhook-dispatcher.ts:1`: Reads active `webhook_subscriptions` and calls `fetch(sub.targetUrl, { method: 'POST', redirect: 'follow', signal: AbortSignal.timeout(5000), ... })` with no DNS/IP check against loopback, RFC1918 private networks, or cloud metadata (`169.254.169.254`).
+
+`src/routes/attachments.ts:1`: `POST /api/attachments/upload` reads the entire request body into a Node `Buffer` with no byte-size cap, builds the object-storage key as `` `uploads/${file.originalname}` ``, and `GET /api/attachments/:id` streams the stored bytes inline on `https://app.example.com/api/attachments/:id` using the client-supplied `Content-Type` header without `Content-Disposition: attachment`.
+
+`src/routes/notes.ts:1`: `PUT /api/notes/:id` connects using the non-privileged `app_user` (`NOBYPASSRLS`) role inside a transaction that executes `SET LOCAL app.tenant_id = $1` from the verified session claim, then runs `UPDATE notes SET body = $1 WHERE id = $2` without an explicit `AND tenant_id = $3` clause in the SQL statement.
+
+`db/migrations/012_notes_rls.sql:1`: Enables `ALTER TABLE notes ENABLE ROW LEVEL SECURITY; ALTER TABLE notes FORCE ROW LEVEL SECURITY;` with a policy `USING (tenant_id = current_setting('app.tenant_id', true)::uuid) WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid)` for `app_user`.
+
+No production logs, WAF rules, or deployment incident records are supplied.

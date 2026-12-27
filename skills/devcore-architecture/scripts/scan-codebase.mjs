@@ -1050,6 +1050,23 @@ export function scanCodebase(targetDir, options = {}) {
       addHotspot('RAW-SQL-INTERPOLATION', rel, lineNumberAt(text, rawSqlMatch.index), 'Dynamic SQL string concatenation/interpolation on live path; verify parameterization');
     }
 
+    // Credentialed CORS with wildcard or reflected origin
+    const hasCredCors = /\b(?:credentials\s*:\s*true|AllowCredentials\s*\(\s*\))\b|['"]Access-Control-Allow-Credentials['"][^;\n]*['"]?true['"]?/i.test(text);
+    if (hasCredCors) {
+      const badOriginMatch = text.match(/\b(?:origin\s*:\s*(?:true|['"]\*['"])|AllowAnyOrigin\s*\(\s*\)|SetIsOriginAllowed\s*\(\s*[^)]*=>\s*true\s*\))|['"]Access-Control-Allow-Origin['"][^;\n]*(?:['"]\*['"]|req\.headers\.origin|request\.headers\.get\s*\(\s*['"]origin['"]\s*\))/i);
+      if (badOriginMatch) {
+        addHotspot('CORS-CREDENTIAL-RISK', rel, lineNumberAt(text, badOriginMatch.index), 'Credentialed CORS paired with wildcard or unvalidated reflected Origin');
+      }
+    }
+
+    // Server-side outbound HTTP call to user/record-controlled URL without visible SSRF guard
+    if (!isUiComponentPath(rel)) {
+      const ssrfMatch = text.match(/\b(?:fetch|axios\.(?:get|post|put|patch|delete|request)|http\.(?:Get|Post)|httpClient\.(?:GetAsync|PostAsync|SendAsync))\s*\(\s*(?:[a-zA-Z_$][\w$]*\.)?(?:req\.body|body|payload|input|params|query|sub|subscription|webhook|endpoint|target)\.(?:url|targetUrl|webhookUrl|callbackUrl|endpointUrl|href)\b/);
+      if (ssrfMatch && !/\b(?:isPrivateIp|isAllowedUrl|validateWebhookUrl|assertSafeUrl|ssrf|allowedHosts|blockPrivate)\b/i.test(text)) {
+        addHotspot('SSRF-DYNAMIC-URL', rel, lineNumberAt(text, ssrfMatch.index), 'Outbound HTTP request targets a dynamic user/record URL without visible SSRF/private-IP validation');
+      }
+    }
+
     // Sensitive log risk
     const logMatch = text.match(/\b(?:console\.(?:log|info|warn|error)|log\.(?:Print\w*|Info\w*|Error\w*)|logger\.(?:info|warn|error|debug)|_logger\.Log\w+)\s*\([^)\n]*(?:Authorization|Bearer|cardToken|apiKey|password|clientSecret|accessToken|refreshToken)/i);
     if (logMatch) {
@@ -1149,6 +1166,8 @@ export function scanCodebase(targetDir, options = {}) {
     'KAFKA-STREAM-RISK': 3,
     'QUORUM-REPLICA-RISK': 4,
     'TOPIC-ROUTING-MASK': 5,
+    'CORS-CREDENTIAL-RISK': 5,
+    'SSRF-DYNAMIC-URL': 6,
     'REDIS-CACHE-RISK': 6,
     'WEBHOOK-VERIFY-RISK': 6,
     'RAW-SQL-INTERPOLATION': 7,
