@@ -1916,10 +1916,33 @@
 
     const mapById = new Map(maps.map((m) => [m.id, m]));
     const globalNodeById = new Map();
+    const allNodeEntries = [];
     for (const m of maps) {
       for (const n of m.nodes) {
-        if (!globalNodeById.has(n.id)) globalNodeById.set(n.id, { node: n, mapId: m.id });
+        const entry = { node: n, mapId: m.id, titleLower: String(n.title || '').trim().toLowerCase() };
+        allNodeEntries.push(entry);
+        if (!globalNodeById.has(n.id)) globalNodeById.set(n.id, entry);
       }
+    }
+
+    function resolveNodeRef(ref, preferredMapId = null) {
+      if (!ref) return null;
+      const key = String(ref).trim();
+      if (!key) return null;
+      if (preferredMapId && mapById.has(preferredMapId)) {
+        const prefMap = mapById.get(preferredMapId);
+        const exactPref = prefMap.nodes.find((n) => n.id === key);
+        if (exactPref) return { node: exactPref, mapId: preferredMapId };
+      }
+      if (globalNodeById.has(key)) return globalNodeById.get(key);
+      const lower = key.toLowerCase();
+      const base = lower.replace(/\s*\([^)]*\)\s*/g, ' ').split(/\s*(?:->|→)\s*/)[0].trim();
+      const searchList = preferredMapId
+        ? [...allNodeEntries.filter((e) => e.mapId === preferredMapId), ...allNodeEntries.filter((e) => e.mapId !== preferredMapId)]
+        : allNodeEntries;
+      return searchList.find((e) => e.titleLower === lower || (base && e.titleLower === base))
+        || (base.length >= 4 ? searchList.find((e) => e.titleLower.includes(base) || base.includes(e.titleLower)) : null)
+        || null;
     }
     const workflows = Array.isArray(data.workflows) ? data.workflows : [];
 
@@ -3135,7 +3158,7 @@
       // Deep per-language dossier cards
       const grid = el('div', { class: 'lang-grid' });
       languageFlow.layers.forEach((layer, idx) => {
-        const locateTarget = layer.nodeId ? globalNodeById.get(layer.nodeId) : null;
+        const locateTarget = layer.nodeId ? resolveNodeRef(layer.nodeId) : null;
         const card = el('article', { class: 'lang-card' }, [
           el('div', { class: 'lang-card-head' }, [
             el('div', {}, [
@@ -3343,7 +3366,7 @@
         const isActive = state.stepIndex === idx;
         const isDimmed = state.stepIndex >= 0 && state.stepIndex !== idx;
         const failClass = norm === 'defect' ? 'failure-risk' : (norm === 'measure' ? 'failure-warn' : '');
-        const locateTarget = globalNodeById.get(step.to) || globalNodeById.get(step.from);
+        const locateTarget = resolveNodeRef(step.to, wf.mapId) || resolveNodeRef(step.from, wf.mapId);
 
         stack.appendChild(el('article', {
           class: `step-card status-border-${norm} ${isActive ? 'active' : ''} ${isDimmed ? 'dimmed' : ''}`,

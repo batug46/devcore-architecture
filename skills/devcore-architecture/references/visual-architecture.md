@@ -114,8 +114,8 @@ Populate `<script id="arch-data" type="application/json">` in the user's languag
       "summary": "One-sentence workflow goal",
       "steps": [
         {
-          "from": "api",
-          "to": "db",
+          "from": "billing_sub (must match a node id in maps[])",
+          "to": "db (must match a node id in maps[])",
           "operation": "Protocol or action",
           "status": "verified | defect | measure | unverified | core | assumed",
           "statusLabel": "Localized status label",
