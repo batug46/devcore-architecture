@@ -21,12 +21,14 @@
       --accent-soft: rgba(88, 166, 255, 0.12);
       --ok: #3fb950;
       --ok-soft: rgba(63, 185, 80, 0.12);
-      --warn: #d29922;
-      --warn-soft: rgba(210, 153, 34, 0.14);
+      --low-risk: #f0883e;
+      --low-risk-soft: rgba(240, 136, 62, 0.14);
+      --warn: #e3b341;
+      --warn-soft: rgba(227, 179, 65, 0.14);
       --risk: #f85149;
       --risk-soft: rgba(248, 81, 73, 0.13);
-      --unverified: #6e7681;
-      --unverified-soft: rgba(110, 118, 129, 0.14);
+      --unverified: #8b949e;
+      --unverified-soft: rgba(139, 148, 158, 0.14);
       --edge-default: #4b586e;
       --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, system-ui, sans-serif;
       --font-mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, ui-monospace, monospace;
@@ -49,6 +51,8 @@
       --accent-soft: rgba(9, 105, 218, 0.09);
       --ok: #1a7f37;
       --ok-soft: rgba(26, 127, 55, 0.1);
+      --low-risk: #bc4c00;
+      --low-risk-soft: rgba(188, 76, 0, 0.11);
       --warn: #9a6700;
       --warn-soft: rgba(154, 103, 0, 0.11);
       --risk: #cf222e;
@@ -281,11 +285,17 @@
       text-transform: uppercase;
       border: 1px solid transparent;
       white-space: nowrap;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
     .status-verified, .status-core { color: var(--ok); background: var(--ok-soft); border-color: rgba(63, 185, 80, 0.28); }
     .status-boundary { color: var(--accent); background: var(--accent-soft); border-color: rgba(88, 166, 255, 0.3); }
-    .status-measure, .status-assumed { color: var(--warn); background: var(--warn-soft); border-color: rgba(210, 153, 34, 0.32); }
+    .status-low-risk { color: var(--low-risk); background: var(--low-risk-soft); border-color: rgba(240, 136, 62, 0.36); }
+    [data-theme="light"] .status-low-risk { border-color: rgba(188, 76, 0, 0.3); }
+    .status-measure, .status-assumed { color: var(--warn); background: var(--warn-soft); border-color: rgba(227, 179, 65, 0.36); }
+    [data-theme="light"] .status-measure, [data-theme="light"] .status-assumed { border-color: rgba(154, 103, 0, 0.3); }
     .status-defect, .status-risk { color: var(--risk); background: var(--risk-soft); border-color: rgba(248, 81, 73, 0.32); }
     .status-unverified { color: var(--unverified); background: var(--unverified-soft); border: 1px dashed var(--unverified); }
 
@@ -423,6 +433,8 @@
       background: var(--risk);
       flex-shrink: 0;
     }
+    .map-risk-dot.low-risk { background: var(--low-risk); }
+    .map-risk-dot.measure { background: var(--warn); }
 
     /* Toolbar */
     .toolbar {
@@ -463,6 +475,7 @@
       border-top: 2px solid var(--edge-default);
     }
     .legend-line.risk { border-top-color: var(--risk); }
+    .legend-line.low-risk { border-top-color: var(--low-risk); }
     .legend-line.dashed { border-top-style: dashed; border-top-color: var(--unverified); }
 
     /* Search bar */
@@ -673,10 +686,11 @@
       transition: opacity 150ms ease, stroke-width 150ms ease;
     }
     .edge-path.risk { stroke: var(--risk); stroke-width: 1.8; }
+    .edge-path.low-risk { stroke: var(--low-risk); stroke-width: 1.7; }
     .edge-path.unverified, .edge-path.async { stroke-dasharray: 5 4; }
     .edge-path.dimmed { opacity: 0.14; }
     .edge-path.highlighted { stroke-width: 2.2; opacity: 1; }
-    .edge-path.highlighted:not(.risk) { stroke: var(--accent); }
+    .edge-path.highlighted:not(.risk):not(.low-risk) { stroke: var(--accent); }
 
     .edge-label-bg {
       fill: var(--panel);
@@ -693,6 +707,7 @@
     }
     .edge-group.highlighted .edge-label-bg { stroke: var(--accent); }
     .edge-group.risk.highlighted .edge-label-bg { stroke: var(--risk); }
+    .edge-group.low-risk.highlighted .edge-label-bg { stroke: var(--low-risk); }
 
     .lane {
       display: flex;
@@ -772,6 +787,7 @@
     .node-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     .node-card.status-border-verified, .node-card.status-border-core { border-left-color: var(--ok); }
     .node-card.status-border-boundary { border-left-color: var(--accent); }
+    .node-card.status-border-low-risk { border-left-color: var(--low-risk); }
     .node-card.status-border-measure, .node-card.status-border-assumed { border-left-color: var(--warn); }
     .node-card.status-border-defect, .node-card.status-border-risk { border-left-color: var(--risk); }
     .node-card.status-border-unverified { border-style: dashed; border-left-style: solid; border-left-color: var(--unverified); }
@@ -997,6 +1013,7 @@
       background: var(--accent-soft);
     }
     .rail-node.risk { border-color: var(--risk); color: var(--risk); }
+    .rail-node.low-risk { border-color: var(--low-risk); color: var(--low-risk); }
     .rail-arrow {
       font-family: var(--font-mono);
       font-size: 11px;
@@ -1023,6 +1040,7 @@
     .step-card.active { border-color: var(--accent); background: var(--card); }
     .step-card.dimmed { opacity: 0.45; }
     .step-card.status-border-defect, .step-card.status-border-risk { border-left-color: var(--risk); }
+    .step-card.status-border-low-risk { border-left-color: var(--low-risk); }
     .step-card.status-border-measure, .step-card.status-border-assumed { border-left-color: var(--warn); }
     .step-card.status-border-verified, .step-card.status-border-core { border-left-color: var(--ok); }
     .step-card.status-border-unverified { border-left-color: var(--unverified); }
@@ -1085,8 +1103,12 @@
       border-color: rgba(248, 81, 73, 0.35);
       background: var(--risk-soft);
     }
+    .step-pane.failure-low-risk {
+      border-color: rgba(240, 136, 62, 0.35);
+      background: var(--low-risk-soft);
+    }
     .step-pane.failure-warn {
-      border-color: rgba(210, 153, 34, 0.35);
+      border-color: rgba(227, 179, 65, 0.35);
       background: var(--warn-soft);
     }
 
@@ -1100,6 +1122,7 @@
       margin-bottom: 4px;
     }
     .step-pane.failure-risk .step-pane-label { color: var(--risk); }
+    .step-pane.failure-low-risk .step-pane-label { color: var(--low-risk); }
     .step-pane.failure-warn .step-pane-label { color: var(--warn); }
 
     .step-pane-body {
@@ -1149,9 +1172,8 @@
       flex-direction: column;
       gap: 6px;
     }
-    .finding-row.prio-p0 { border-left-color: var(--risk); }
-    .finding-row.prio-p1 { border-left-color: var(--warn); }
-    .finding-row.prio-p2 { border-left-color: var(--accent); }
+    .finding-row.prio-p0, .finding-row.prio-p1 { border-left-color: var(--risk); }
+    .finding-row.prio-p2 { border-left-color: var(--low-risk); }
 
     .finding-head {
       display: flex;
@@ -1177,9 +1199,8 @@
       border: 1px solid var(--border);
       background: var(--bg);
     }
-    .prio-p0 .prio-tag { color: var(--risk); border-color: rgba(248, 81, 73, 0.4); }
-    .prio-p1 .prio-tag { color: var(--warn); border-color: rgba(210, 153, 34, 0.4); }
-    .prio-p2 .prio-tag { color: var(--accent); border-color: rgba(88, 166, 255, 0.4); }
+    .prio-p0 .prio-tag, .prio-p1 .prio-tag { color: var(--risk); border-color: rgba(248, 81, 73, 0.4); }
+    .prio-p2 .prio-tag { color: var(--low-risk); border-color: rgba(240, 136, 62, 0.42); }
 
     .finding-title {
       font-size: 13.5px;
@@ -1721,13 +1742,19 @@
       exitFullscreen: 'Tam Ekrandan Çık',
       toggleInspector: 'Detay Paneli',
       filterAll: 'Tümü',
-      filterRisk: mode === 'design' ? 'Kritik Sınırlar' : 'Kusurlar',
+      filterRisk: mode === 'design' ? 'Kritik Sınırlar' : 'Kritik / Yüksek',
+      filterLowRisk: 'Düşük Risk',
       filterMeasure: mode === 'design' ? 'Varsayımlar' : 'Ölçüm Gerekli',
       filterUnverified: 'Doğrulanacak',
       filterVerified: mode === 'design' ? 'Ana Bileşen' : 'Doğrulandı',
       legendSolid: mode === 'design' ? 'Senkron / Birincil' : 'Doğrulanan / Birincil',
-      legendRisk: mode === 'design' ? 'Kritik Kısıt / Bariyer' : 'Risk / Kırılma Noktası',
+      legendRisk: mode === 'design' ? 'Kritik Kısıt / Bariyer' : 'Kritik Risk (P0–P1)',
+      legendLowRisk: 'Düşük Risk (P2)',
       legendDashed: mode === 'design' ? 'Asenkron / Yedek Yol' : 'Asenkron / Doğrulanacak',
+      rollupHealthy: 'SAĞLAM',
+      rollupLowRisk: 'DÜŞÜK RİSK',
+      rollupMeasure: 'ÖLÇÜM GEREKLİ',
+      rollupUnverified: 'DOĞRULANACAK',
       inspectorEmpty: 'Sınır, kanıt ve bağlantı detaylarını görmek için haritadan bir bileşen seçin.',
       emptyFindings: 'Seçili filtreyle eşleşen bulgu yok.',
       emptyWorkflows: 'İş akışı kaydı bulunmuyor.',
@@ -1796,13 +1823,19 @@
       exitFullscreen: 'Exit Full',
       toggleInspector: 'Inspector',
       filterAll: 'All',
-      filterRisk: mode === 'design' ? 'Constraints' : 'Defects',
+      filterRisk: mode === 'design' ? 'Constraints' : 'Critical / High',
+      filterLowRisk: 'Low Risk',
       filterMeasure: mode === 'design' ? 'Assumed' : 'Measure',
       filterUnverified: 'Unverified',
       filterVerified: mode === 'design' ? 'Core' : 'Verified',
       legendSolid: mode === 'design' ? 'Sync / Primary' : 'Verified / Primary',
-      legendRisk: mode === 'design' ? 'Critical Constraint' : 'Risk / Breakpoint',
+      legendRisk: mode === 'design' ? 'Critical Constraint' : 'Critical / High (P0–P1)',
+      legendLowRisk: 'Low Risk (P2)',
       legendDashed: mode === 'design' ? 'Async / Fallback' : 'Async / Unverified',
+      rollupHealthy: 'VERIFIED',
+      rollupLowRisk: 'LOW RISK',
+      rollupMeasure: 'MEASURE',
+      rollupUnverified: 'UNVERIFIED',
       inspectorEmpty: 'Select a component on the schematic to inspect its boundary, evidence, and connections.',
       emptyFindings: 'No findings match the active filter.',
       emptyWorkflows: 'No workflow trace provided.',
@@ -1836,14 +1869,30 @@
     };
     const ui = Object.assign({}, defaultUi, data.ui || {});
 
-    const statusNorm = (s) => {
+    const statusNorm = (s, labelHint = '', prioHint = '') => {
       const v = String(s || '').trim().toLowerCase();
+      if (mode === 'review') {
+        if (['low-risk', 'low_risk', 'lowrisk', 'advisory', 'minor', 'improvement', 'p2'].includes(v)) return 'low-risk';
+        if (['defect', 'risk', 'p0', 'p1', 'bug', 'critical', 'high', 'high-risk'].includes(v)) {
+          const prio = String(prioHint || '').trim().toUpperCase();
+          const lbl = String(labelHint || '');
+          if (prio === 'P2' || (/\bP2\b/i.test(lbl) && !/\bP[01]\b/i.test(lbl)) || /düşük\s*risk|low[\s-]*risk/i.test(lbl)) {
+            return 'low-risk';
+          }
+          return 'defect';
+        }
+        if (['measure', 'measurement', 'benchmark', 'assumed', 'assumption', 'warn'].includes(v)) return 'measure';
+        if (['unverified', 'unknown', 'insufficient', 'dead', 'archived'].includes(v)) return 'unverified';
+        if (['boundary', 'constraint', 'guardrail', 'external', 'trust-boundary'].includes(v)) return 'boundary';
+        if (['core', 'primary'].includes(v)) return 'core';
+        return 'verified';
+      }
       if (['defect', 'risk', 'p0', 'bug', 'critical'].includes(v)) return 'defect';
       if (['boundary', 'constraint', 'guardrail', 'external', 'trust-boundary'].includes(v)) return 'boundary';
       if (['measure', 'assumed', 'assumption', 'warn', 'p1', 'p2'].includes(v)) return 'measure';
       if (['unverified', 'unknown', 'dead', 'archived'].includes(v)) return 'unverified';
       if (['core', 'primary'].includes(v)) return 'core';
-      return mode === 'design' ? 'core' : 'verified';
+      return 'core';
     };
 
     const matchesNodeFilter = (norm, filterId) => {
@@ -1856,6 +1905,7 @@
         return true;
       }
       if (filterId === 'defect') return norm === 'defect';
+      if (filterId === 'low-risk') return norm === 'low-risk';
       if (filterId === 'measure') return norm === 'measure';
       if (filterId === 'unverified') return norm === 'unverified';
       if (filterId === 'verified') return norm === 'verified' || norm === 'core' || norm === 'boundary';
@@ -1917,6 +1967,55 @@
         }];
 
     const mapById = new Map(maps.map((m) => [m.id, m]));
+    // Pass 1: base effective status/label for every node
+    for (const m of maps) {
+      for (const n of m.nodes) {
+        n._effStatus = statusNorm(n.status, n.statusLabel);
+        n._effLabel = n.statusLabel || n._effStatus;
+      }
+    }
+    // Pass 2: review-mode subsystem roll-up (never paint a P2-only subsystem red; show X/Y healthy ratio)
+    if (mode === 'review') {
+      for (const m of maps) {
+        const drillOwners = new Map();
+        for (const n of m.nodes) {
+          if (n.drilldownMapId && mapById.has(n.drilldownMapId)) {
+            drillOwners.set(n.drilldownMapId, (drillOwners.get(n.drilldownMapId) || 0) + 1);
+          }
+        }
+        for (const n of m.nodes) {
+          if (!n.drilldownMapId || !mapById.has(n.drilldownMapId)) continue;
+          const kindUpper = String(n.kind || '').toUpperCase();
+          const isSubsystemOwner =
+            kindUpper.includes('SUBSYSTEM') ||
+            kindUpper.includes('ALT SİSTEM') ||
+            kindUpper.includes('ALT SISTEM') ||
+            drillOwners.get(n.drilldownMapId) === 1;
+          if (!isSubsystemOwner) continue;
+          const subNodes = mapById.get(n.drilldownMapId).nodes || [];
+          const total = subNodes.length;
+          if (!total) continue;
+          const defects = subNodes.filter((c) => c._effStatus === 'defect').length;
+          const lowRisks = subNodes.filter((c) => c._effStatus === 'low-risk').length;
+          const measures = subNodes.filter((c) => c._effStatus === 'measure').length;
+          const unverifieds = subNodes.filter((c) => c._effStatus === 'unverified').length;
+          const healthy = subNodes.filter((c) => ['verified', 'core', 'boundary'].includes(c._effStatus)).length;
+          if (defects > 0) {
+            n._effStatus = 'defect';
+            n._effLabel = n.statusLabel || n._effLabel;
+          } else if (lowRisks > 0) {
+            n._effStatus = 'low-risk';
+            n._effLabel = `${healthy}/${total} ${ui.rollupHealthy} · ${ui.rollupLowRisk}`;
+          } else if (measures > 0) {
+            n._effStatus = 'measure';
+            n._effLabel = `${healthy}/${total} ${ui.rollupHealthy} · ${ui.rollupMeasure}`;
+          } else if (unverifieds > 0) {
+            n._effStatus = 'unverified';
+            n._effLabel = `${healthy}/${total} ${ui.rollupHealthy} · ${ui.rollupUnverified}`;
+          }
+        }
+      }
+    }
     const globalNodeById = new Map();
     const allNodeEntries = [];
     for (const m of maps) {
@@ -1952,7 +2051,12 @@
 
     function defaultNodeForMap(mapObj) {
       if (!mapObj || !mapObj.nodes.length) return null;
-      return (mapObj.nodes.find((n) => statusNorm(n.status) === 'defect') || mapObj.nodes[0]).id;
+      return (
+        mapObj.nodes.find((n) => n._effStatus === 'defect') ||
+        mapObj.nodes.find((n) => n._effStatus === 'low-risk') ||
+        mapObj.nodes.find((n) => n._effStatus === 'measure') ||
+        mapObj.nodes[0]
+      ).id;
     }
 
     const state = {
@@ -2328,7 +2432,15 @@
         ]);
 
         const mapGrid = el('div', { class: 'map-grid' }, maps.map((m, idx) => {
-          const hasRisk = m.nodes.some((n) => statusNorm(n.status) === 'defect');
+          const hasDefect = m.nodes.some((n) => n._effStatus === 'defect');
+          const hasLowRisk = !hasDefect && m.nodes.some((n) => n._effStatus === 'low-risk');
+          const hasMeasure = !hasDefect && !hasLowRisk && m.nodes.some((n) => n._effStatus === 'measure');
+          const dotClass = hasDefect ? 'map-risk-dot' : (hasLowRisk ? 'map-risk-dot low-risk' : (hasMeasure ? 'map-risk-dot measure' : ''));
+          const dotTitle = hasDefect
+            ? (isTr ? 'Kritik/yüksek bulgu içeriyor (P0–P1)' : 'Contains critical/high defect (P0–P1)')
+            : (hasLowRisk
+              ? (isTr ? 'Düşük risk / iyileştirme içeriyor (P2)' : 'Contains low-risk / P2 improvement')
+              : (isTr ? 'Ölçüm gerekli' : 'Measurement needed'));
           const roleText = idx === 0
             ? `00 · ${roleOverview}`
             : `${String(idx).padStart(2, '0')} · ${roleSub}`;
@@ -2341,7 +2453,7 @@
               el('span', { text: roleText }),
               el('span', { class: 'map-card-count' }, [
                 `${m.nodes.length} ${unitLabel}`,
-                hasRisk ? el('span', { class: 'map-risk-dot', title: isTr ? 'Risk/kusur içeriyor' : 'Contains defect/risk' }) : null,
+                dotClass ? el('span', { class: dotClass, title: dotTitle }) : null,
               ]),
             ]),
             el('div', { class: 'map-card-title', text: m.title }),
@@ -2363,6 +2475,7 @@
         : [
             { id: 'all', label: ui.filterAll },
             { id: 'defect', label: ui.filterRisk },
+            { id: 'low-risk', label: ui.filterLowRisk },
             { id: 'measure', label: ui.filterMeasure },
             { id: 'unverified', label: ui.filterUnverified },
             { id: 'verified', label: ui.filterVerified },
@@ -2370,7 +2483,7 @@
       const filterDefs = rawFilterDefs
         .map((f) => ({
           ...f,
-          count: mapNodes.filter((n) => matchesNodeFilter(statusNorm(n.status), f.id)).length,
+          count: mapNodes.filter((n) => matchesNodeFilter(n._effStatus, f.id)).length,
         }))
         .filter((f) => !f.hideWhenZero || f.count > 0);
       if (!filterDefs.some((f) => f.id === state.nodeFilter)) state.nodeFilter = 'all';
@@ -2456,8 +2569,8 @@
               for (const [id, btn] of filterButtons) btn.classList.toggle('active', id === f.id);
               if (f.id !== 'all') {
                 const cur = mapNodes.find((n) => n.id === state.selectedNodeId);
-                if (!cur || !matchesNodeFilter(statusNorm(cur.status), f.id)) {
-                  const firstMatch = mapNodes.find((n) => matchesNodeFilter(statusNorm(n.status), f.id));
+                if (!cur || !matchesNodeFilter(cur._effStatus, f.id)) {
+                  const firstMatch = mapNodes.find((n) => matchesNodeFilter(n._effStatus, f.id));
                   state.selectedNodeId = firstMatch ? firstMatch.id : null;
                   renderInspector();
                 }
@@ -2475,6 +2588,9 @@
       const legend = el('div', { class: 'legend' }, [
         el('span', { class: 'legend-item' }, [el('span', { class: 'legend-line' }), ui.legendSolid]),
         el('span', { class: 'legend-item' }, [el('span', { class: 'legend-line risk' }), ui.legendRisk]),
+        mode === 'review'
+          ? el('span', { class: 'legend-item' }, [el('span', { class: 'legend-line low-risk' }), ui.legendLowRisk])
+          : null,
         el('span', { class: 'legend-item' }, [el('span', { class: 'legend-line dashed' }), ui.legendDashed]),
       ]);
 
@@ -2500,7 +2616,7 @@
         const colClass = cols === 3 ? 'lane-cols-3' : (cols === 2 ? 'lane-cols-2' : '');
 
         const cardsWrap = el('div', { class: 'lane-cards' }, laneNodes.map((n) => {
-          const norm = statusNorm(n.status);
+          const norm = n._effStatus;
           const hasDrill = Boolean(n.drilldownMapId && mapById.has(n.drilldownMapId));
           const card = el('div', {
             role: 'button',
@@ -2532,7 +2648,7 @@
           }, [
             el('div', { class: 'node-top' }, [
               el('span', { class: 'node-kind', text: n.kind || 'COMPONENT' }),
-              statusBadge(n.status, n.statusLabel),
+              statusBadge(norm, n._effLabel),
             ]),
             el('div', { class: 'node-title', text: n.title || n.id }),
             n.summary ? el('div', { class: 'node-summary', text: n.summary }) : null,
@@ -2709,7 +2825,7 @@
       currentInspector.appendChild(el('div', { class: 'inspector-head' }, [
         el('div', { class: 'node-top' }, [
           el('span', { class: 'node-kind', text: node.kind || 'COMPONENT' }),
-          statusBadge(node.status, node.statusLabel),
+          statusBadge(node._effStatus, node._effLabel),
         ]),
         el('h2', { class: 'inspector-title', text: node.title || node.id }),
         node.summary ? el('p', { class: 'inspector-text', text: node.summary }) : null,
@@ -2846,6 +2962,7 @@
       addMarker('arrow-default', cs.getPropertyValue('--edge-default').trim() || '#4b586e');
       addMarker('arrow-accent', cs.getPropertyValue('--accent').trim() || '#58a6ff');
       addMarker('arrow-risk', cs.getPropertyValue('--risk').trim() || '#f85149');
+      addMarker('arrow-low-risk', cs.getPropertyValue('--low-risk').trim() || '#f0883e');
       currentEdgeSvg.appendChild(defs);
 
       // Snapshot all card bounding rects in untransformed layout coordinates (scale-invariant!)
@@ -2979,8 +3096,18 @@
         }
 
         const d = `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`;
-        const edgeStatus = String(e.status || 'normal').toLowerCase();
+        let edgeStatus = String(e.status || 'normal').toLowerCase();
+        if (edgeStatus === 'low_risk' || edgeStatus === 'advisory' || edgeStatus === 'p2') edgeStatus = 'low-risk';
+        if (mode === 'review' && (edgeStatus === 'risk' || edgeStatus === 'defect')) {
+          const srcNode = activeMap.nodes.find((n) => n.id === e.from);
+          const dstNode = activeMap.nodes.find((n) => n.id === e.to);
+          const touchesDefect = srcNode?._effStatus === 'defect' || dstNode?._effStatus === 'defect';
+          if (!touchesDefect) {
+            edgeStatus = (srcNode?._effStatus === 'low-risk' || dstNode?._effStatus === 'low-risk') ? 'low-risk' : 'normal';
+          }
+        }
         const isRisk = edgeStatus === 'risk' || edgeStatus === 'defect';
+        const isLowRisk = edgeStatus === 'low-risk';
 
         const g = document.createElementNS(svgNS, 'g');
         g.setAttribute('class', `edge-group ${edgeStatus}`);
@@ -2988,7 +3115,7 @@
         const path = document.createElementNS(svgNS, 'path');
         path.setAttribute('d', d);
         path.setAttribute('class', `edge-path ${edgeStatus}`);
-        path.setAttribute('marker-end', isRisk ? 'url(#arrow-risk)' : 'url(#arrow-default)');
+        path.setAttribute('marker-end', isRisk ? 'url(#arrow-risk)' : (isLowRisk ? 'url(#arrow-low-risk)' : 'url(#arrow-default)'));
         g.appendChild(path);
 
         let labelGroup = null;
@@ -3036,7 +3163,7 @@
         }
 
         currentEdgeSvg.appendChild(g);
-        edgeGroupRefs.push({ edge: e, group: g, path, labelGroup, isRisk });
+        edgeGroupRefs.push({ edge: e, group: g, path, labelGroup, isRisk, isLowRisk });
       }
       updateTopologyHighlights();
     }
@@ -3066,7 +3193,7 @@
       for (const [id, card] of nodeCardMap) {
         const node = mapNodeById.get(id);
         if (!node) continue;
-        const norm = statusNorm(node.status);
+        const norm = node._effStatus;
         const matchesFilter = matchesNodeFilter(norm, state.nodeFilter);
         const isSearchHit = q && searchMatchIds.has(id);
         const dimBySearch = Boolean(q && !isSearchHit);
@@ -3105,9 +3232,9 @@
           ref.labelGroup.style.display = dimmed ? 'none' : '';
         }
         if (active) {
-          ref.path.setAttribute('marker-end', ref.isRisk ? 'url(#arrow-risk)' : 'url(#arrow-accent)');
+          ref.path.setAttribute('marker-end', ref.isRisk ? 'url(#arrow-risk)' : (ref.isLowRisk ? 'url(#arrow-low-risk)' : 'url(#arrow-accent)'));
         } else {
-          ref.path.setAttribute('marker-end', ref.isRisk ? 'url(#arrow-risk)' : 'url(#arrow-default)');
+          ref.path.setAttribute('marker-end', ref.isRisk ? 'url(#arrow-risk)' : (ref.isLowRisk ? 'url(#arrow-low-risk)' : 'url(#arrow-default)'));
         }
       }
     }
@@ -3350,12 +3477,14 @@
 
       const rail = el('div', { class: 'workflow-rail' });
       steps.forEach((step, idx) => {
-        const isRisk = statusNorm(step.status) === 'defect';
+        const sNorm = statusNorm(step.status, step.statusLabel);
+        const isRisk = sNorm === 'defect';
+        const isLowRisk = sNorm === 'low-risk';
         const isActive = state.stepIndex === idx;
         if (idx > 0) rail.appendChild(el('span', { class: 'rail-arrow', text: '→' }));
         rail.appendChild(el('button', {
           type: 'button',
-          class: `rail-node ${isActive ? 'active' : ''} ${isRisk ? 'risk' : ''}`,
+          class: `rail-node ${isActive ? 'active' : ''} ${isRisk ? 'risk' : (isLowRisk ? 'low-risk' : '')}`.trim(),
           onClick: () => {
             state.stepIndex = idx;
             renderWorkflows();
@@ -3366,10 +3495,10 @@
 
       const stack = el('div', { class: 'steps-stack' });
       steps.forEach((step, idx) => {
-        const norm = statusNorm(step.status);
+        const norm = statusNorm(step.status, step.statusLabel);
         const isActive = state.stepIndex === idx;
         const isDimmed = state.stepIndex >= 0 && state.stepIndex !== idx;
-        const failClass = norm === 'defect' ? 'failure-risk' : (norm === 'measure' ? 'failure-warn' : '');
+        const failClass = norm === 'defect' ? 'failure-risk' : (norm === 'low-risk' ? 'failure-low-risk' : (norm === 'measure' ? 'failure-warn' : ''));
         const locateTarget = resolveNodeRef(step.to, wf.mapId) || resolveNodeRef(step.from, wf.mapId);
 
         stack.appendChild(el('article', {
@@ -3437,11 +3566,12 @@
         const fFilters = [
           { id: 'all', label: ui.filterAll },
           { id: 'defect', label: ui.filterRisk },
+          { id: 'low-risk', label: ui.filterLowRisk },
           { id: 'measure', label: ui.filterMeasure },
           { id: 'unverified', label: ui.filterUnverified },
         ].map((f) => ({
           ...f,
-          count: findings.filter((item) => f.id === 'all' || statusNorm(item.status) === f.id).length,
+          count: findings.filter((item) => f.id === 'all' || statusNorm(item.status, item.evidenceStatus, item.priority) === f.id).length,
         }));
         const fBar = el('div', { class: 'filter-group' }, fFilters.map((f) =>
           el('button', {
@@ -3456,7 +3586,7 @@
         ));
 
         const visibleFindings = findings.filter((f) =>
-          state.findingFilter === 'all' || statusNorm(f.status) === state.findingFilter
+          state.findingFilter === 'all' || statusNorm(f.status, f.evidenceStatus, f.priority) === state.findingFilter
         );
 
         const findingsBox = el('div', { class: 'panel-box' }, [
@@ -3464,6 +3594,7 @@
           visibleFindings.length
             ? el('div', { class: 'finding-list' }, visibleFindings.map((f) => {
                 const prio = String(f.priority || 'P1').toLowerCase();
+                const fNorm = statusNorm(f.status, f.evidenceStatus, f.priority);
                 return el('article', { class: `finding-row prio-${prio}` }, [
                   el('div', { class: 'finding-head' }, [
                     el('div', { class: 'finding-title-wrap' }, [
@@ -3472,7 +3603,7 @@
                     ]),
                     el('div', { class: 'chip-list' }, [
                       f.location ? el('span', { class: 'code-chip', text: f.location }) : null,
-                      statusBadge(f.status, f.evidenceStatus),
+                      statusBadge(fNorm, f.evidenceStatus),
                     ]),
                   ]),
                   el('div', { class: 'finding-meta' }, [

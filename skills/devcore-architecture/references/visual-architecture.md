@@ -91,8 +91,8 @@ Populate `<script id="arch-data" type="application/json">` in the user's languag
           "lane": "ingress",
           "kind": "SUBSYSTEM | HTTP API | WORKER | DB | BROKER | CACHE | EXTERNAL",
           "title": "Component or subsystem name",
-          "status": "review: verified|defect|measure|unverified ; design: core|boundary|assumed",
-          "statusLabel": "Localized badge text (e.g. Verified in code / Kodda doğrulandı)",
+          "status": "review: verified|defect|low-risk|measure|unverified ; design: core|boundary|assumed",
+          "statusLabel": "Localized badge text (reserve defect/red strictly for P0-P1; use low-risk/copper-orange for P2; measure/gold for benchmarks)",
           "summary": "One concise responsibility line",
           "boundary": "Auth, data, or durability boundary enforced here",
           "locations": ["path/file.ext:12 (review) or concise invariant/contract (design)"],
@@ -102,7 +102,7 @@ Populate `<script id="arch-data" type="application/json">` in the user's languag
         }
       ],
       "edges": [
-        { "from": "billing_sub", "to": "db", "label": "SQL TX", "status": "normal | risk | async | unverified" }
+        { "from": "billing_sub", "to": "db", "label": "SQL TX", "status": "normal | risk | low-risk | async | unverified" }
       ]
     }
   ],
@@ -117,7 +117,7 @@ Populate `<script id="arch-data" type="application/json">` in the user's languag
           "from": "billing_sub (must match a node id in maps[])",
           "to": "db (must match a node id in maps[])",
           "operation": "Protocol or action",
-          "status": "verified | defect | measure | unverified | core | assumed",
+          "status": "verified | defect | low-risk | measure | unverified | core | assumed",
           "statusLabel": "Localized status label",
           "location": "file:line or boundary name",
           "normal": "State change and acknowledgment behavior",
@@ -131,7 +131,7 @@ Populate `<script id="arch-data" type="application/json">` in the user's languag
       {
         "priority": "P0 | P1 | P2",
         "title": "Finding title",
-        "status": "defect | measure | unverified",
+        "status": "defect (P0-P1) | low-risk (P2) | measure | unverified",
         "evidenceStatus": "Localized evidence label",
         "location": "file:line",
         "impact": "Concrete workflow impact",
@@ -204,4 +204,4 @@ Populate `<script id="arch-data" type="application/json">` in the user's languag
 }
 ```
 
-Include `review` when `"mode": "review"` and `design` when `"mode": "design"`. Keep curriculum identifiers out of all labels, nodes, and notes.
+Include `review` when `"mode": "review"` and `design` when `"mode": "design"`. In `review` mode, reserve `"status": "defect"` (red) and `"status": "risk"` edges strictly for **P0/P1** critical or high-severity flaws; use `"status": "low-risk"` (copper-orange) for code-verified **P2** defense-in-depth, logging, or minor resilience improvements, and `"status": "measure"` (gold-yellow) strictly for `Measurement needed` items. Overview subsystem cards with `drilldownMapId` and zero `defect` children automatically roll up in the template to `X/Y SAĞLAM · DÜŞÜK RİSK` (`X/Y VERIFIED · LOW RISK`). Keep curriculum identifiers out of all labels, nodes, and notes.
