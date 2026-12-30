@@ -1,1 +1,4 @@
 /graft/
+__pycache__/
+*.py[cod]
+

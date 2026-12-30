@@ -21,7 +21,30 @@ For user-wide Codex discovery, install the same folder under `~/.agents/skills/`
 
 **Cursor and other Agent Skills-compatible tools:** Copy the same folder into `.cursor/skills/devcore-architecture/` or `.agents/skills/devcore-architecture/` (or user-wide `~/.cursor/skills/` / `~/.agents/skills/`), keeping `SKILL.md`, `references/`, `assets/`, and `scripts/` together.
 
-The skill itself requires no separate app, API key, MCP server, or npm/pip dependencies. It uses the host agent's permitted repository access, and bundles an optional zero-dependency local polyglot pre-scanner (`scripts/scan-codebase.mjs`, supporting TS/JS, C#, Go, Python, Java, Rust, and SQL) to map large multi-module repositories locally before deep code inspection. It does not deploy, benchmark, or modify projects by default.
+The skill requires no separate app, API key, or MCP server. It uses the host agent's permitted repository access and ships with **two local, read-only, 100% offline analyzers**:
+
+1. **Deep AST, Call-Graph, Taint & SQL Analyzer (`scripts/ast_analyzer.py` — Recommended):** Powered by `tree-sitter` (`tree-sitter-language-pack`), `networkx`, and `sqlglot`. Parses real syntax trees across TypeScript/JavaScript, Python, C#, Go, Java, Kotlin, and Rust; builds function-level call graphs (`Entrypoint -> Service -> DB/External Sink`); tracks intra-procedural taint (SQLi, SSRF, command/path injection, XSS); detects non-atomic dual-writes and N+1 loops; and chronologically replays SQL migrations to audit final live RLS/policy/`SECURITY DEFINER` state.
+2. **Zero-Dependency Fallback Pre-Scanner (`scripts/scan-codebase.mjs`):** Runs automatically on Node.js whenever Python or the AST packages are not installed.
+
+### Deep AST Analyzer Setup (Recommended, one-time)
+
+With Python 3.10+ installed:
+
+```sh
+# macOS / Linux
+pip install -r skills/devcore-architecture/scripts/requirements.txt
+
+# Windows
+py -3 -m pip install -r skills/devcore-architecture/scripts/requirements.txt
+```
+
+Verify locally on any repository (strictly read-only):
+
+```sh
+python skills/devcore-architecture/scripts/ast_analyzer.py /path/to/your-repo
+```
+
+It does not deploy, benchmark, or modify projects by default.
 
 Documentation lookup is local-first. For a material claim that needs an online source, the skill asks for permission unless already given for the task. Context7 is optional; permitted web access to official sources is the fallback. See the [documentation lookup guide](skills/devcore-architecture/references/documentation-lookup.md).
 
