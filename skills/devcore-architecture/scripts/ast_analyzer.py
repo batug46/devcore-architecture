@@ -82,17 +82,56 @@ TS_LANG_BY_EXT = {
     ".kt": "kotlin",
     ".kts": "kotlin",
     ".rs": "rust",
+    ".dart": "dart",
+    ".php": "php",
+    ".rb": "ruby",
+    ".swift": "swift",
+    ".c": "c",
+    ".h": "cpp",
+    ".cpp": "cpp",
+    ".cc": "cpp",
+    ".cxx": "cpp",
+    ".hpp": "cpp",
+    ".hh": "cpp",
+    ".ex": "elixir",
+    ".exs": "elixir",
+    ".scala": "scala",
+    ".lua": "lua",
 }
 DISPLAY_LANG_BY_EXT = {
     ".ts": "TypeScript", ".tsx": "TypeScript", ".mts": "TypeScript", ".cts": "TypeScript",
     ".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript",
+    ".vue": "Vue", ".svelte": "Svelte",
+    ".dart": "Dart", ".php": "PHP", ".rb": "Ruby", ".swift": "Swift",
+    ".c": "C", ".h": "C/C++", ".cpp": "C++", ".cc": "C++", ".cxx": "C++", ".hpp": "C++", ".hh": "C++",
     ".cs": "C#", ".go": "Go", ".py": "Python", ".java": "Java", ".kt": "Kotlin",
-    ".kts": "Kotlin", ".rs": "Rust", ".sql": "SQL", ".prisma": "Prisma",
+    ".kts": "Kotlin", ".rs": "Rust", ".ex": "Elixir", ".exs": "Elixir", ".scala": "Scala", ".lua": "Lua",
+    ".sh": "Shell", ".bash": "Shell", ".css": "CSS", ".scss": "CSS",
+    ".sql": "SQL", ".prisma": "Prisma",
     ".yml": "YAML", ".yaml": "YAML", ".json": "JSON", ".jsonc": "JSON",
     ".toml": "TOML", ".xml": "XML", ".csproj": "C# Project", ".sln": "Solution",
     ".md": "Markdown", ".graphql": "GraphQL", ".gql": "GraphQL", ".proto": "Protobuf",
 }
-JS_TS_EXTS = {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
+JS_TS_EXTS = {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte"}
+C_CPP_EXTS = {".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hh"}
+
+
+def extract_sfc_script(raw_text: str) -> tuple[str, str]:
+    """Extract <script> block(s) from .vue/.svelte while preserving 1:1 line numbers."""
+    chars = ["\n" if ch == "\n" else " " for ch in raw_text]
+    is_ts = False
+    found = False
+    for m in re.finditer(r"<script\b([^>]*)>([\s\S]*?)</script>", raw_text, re.IGNORECASE):
+        found = True
+        attrs = m.group(1) or ""
+        if re.search(r"""lang\s*=\s*['"](?:ts|typescript)['"]""", attrs, re.IGNORECASE):
+            is_ts = True
+        s, e = m.start(2), m.end(2)
+        for idx in range(s, e):
+            chars[idx] = raw_text[idx]
+    if not found:
+        return "", "javascript"
+    return "".join(chars), ("typescript" if is_ts else "javascript")
 
 _PARSER_CACHE: dict[str, tree_sitter.Parser | None] = {}
 
@@ -246,10 +285,11 @@ class FunctionSymbol:
 # AST Helper Patterns (evaluated ONLY on real AST code nodes, never comments)
 # ---------------------------------------------------------------------------
 AUTH_CALL_RE = re.compile(
-    r"(?:^|\.)(?:getUser|getSession|verifyToken|verifyJwt|requireAuth|requireLogin|"
-    r"requireSession|requireUser|authenticate|matchesSecret|verifyWebhook|verifySignature|"
-    r"checkAuth|ensureAuth|validateSession|get_current_user|login_required|permission_required|"
-    r"RequireAuthorization|AuthMiddleware|RequireAuth\w*)$",
+    r"(?:^|\.)(?:getUser|getSession|verifyToken|verifyJwt|requireAuth\w*|requireLogin|"
+    r"requireSession|requireUser|requireAuthenticated\w*|authenticate\w*|matchesSecret|"
+    r"verifyWebhook|verifySignature|verifyAdmin\w*|checkAuth|ensureAuth|validateSession|"
+    r"get_current_user|login_required|permission_required|authorize|authenticate_user!?|"
+    r"require_login|RequireAuthorization|AuthMiddleware|RequireAuth\w*|IsGranted)$",
     re.IGNORECASE,
 )
 TENANT_CALL_RE = re.compile(
@@ -260,10 +300,11 @@ TENANT_CALL_RE = re.compile(
     re.IGNORECASE,
 )
 DB_MUTATION_CALL_RE = re.compile(
-    r"(?:^|\.)(?:insert|update|delete|upsert|rpc|save|SaveChanges|SaveChangesAsync|"
+    r"(?:^|\.)(?:insert|update|delete|upsert|rpc|save|save!|SaveChanges|SaveChangesAsync|"
     r"Exec|ExecContext|Execute|ExecuteAsync|execute|commit|bulkWrite|findOneAndUpdate|"
-    r"findOneAndDelete|create|createMany|updateMany|deleteMany|queryRaw|queryRawUnsafe|"
-    r"executeRaw|executeRawUnsafe|put|deleteAll)$"
+    r"findOneAndDelete|create|create!|createMany|update!|updateMany|deleteMany|destroy|destroy!|"
+    r"queryRaw|queryRawUnsafe|executeRaw|executeRawUnsafe|rawInsert|rawUpdate|rawDelete|"
+    r"statement|put|deleteAll)$"
 )
 EXTERNAL_IO_CALL_RE = re.compile(
     r"(?:^|\.)(?:fetch|get|post|put|patch|delete|request|GetAsync|PostAsync|SendAsync|"
@@ -271,25 +312,41 @@ EXTERNAL_IO_CALL_RE = re.compile(
 )
 HTTP_OUTBOUND_CALL_RE = re.compile(
     r"^(?:fetch|axios\.(?:get|post|put|patch|delete|request)|requests\.(?:get|post|put|patch|delete|request)|"
-    r"httpx\.(?:get|post|put|patch|delete|request)|http\.(?:Get|Post|Do)|"
-    r"reqwest::(?:get|post)|(?:\w+\.)?(?:GetAsync|PostAsync|SendAsync))$"
+    r"httpx\.(?:get|post|put|patch|delete|request)|http\.(?:Get|Post|Do|get|post|put|patch|delete)|"
+    r"Http\.(?:get|post|put|patch|delete)|dio\.(?:get|post|put|patch|delete)|"
+    r"Net::HTTP\.(?:get|post|start)|(?:Faraday|HTTParty)\.(?:get|post|put|patch|delete)|"
+    r"URLSession\.shared\.data|reqwest::(?:get|post)|(?:\w+\.)?(?:GetAsync|PostAsync|SendAsync))$"
 )
 SQL_EXEC_CALL_RE = re.compile(
-    r"(?:^|\.)(?:query|queryRawUnsafe|executeRawUnsafe|exec|execute|Exec|ExecContext|Query|QueryContext|FromSqlRaw|ExecuteSqlRaw)$"
+    r"(?:^|\.)(?:query|queryRawUnsafe|executeRawUnsafe|exec|execute|Exec|ExecContext|Query|QueryContext|"
+    r"FromSqlRaw|ExecuteSqlRaw|select|statement|raw|rawQuery|rawInsert|rawUpdate|rawDelete|find_by_sql)$"
 )
 CMD_SINK_RE = re.compile(
-    r"(?:^|\.)(?:exec|execSync|spawn|spawnSync|system|popen|Popen|run|eval)$"
+    r"(?:^|\.)(?:exec|execSync|spawn|spawnSync|system|popen|Popen|shell_exec|passthru|proc_open|run|eval)$"
 )
 PATH_SINK_RE = re.compile(
-    r"(?:^|\.)(?:readFile|readFileSync|writeFile|writeFileSync|unlink|unlinkSync|createReadStream|open)$"
+    r"(?:^|\.)(?:readFile|readFileSync|writeFile|writeFileSync|unlink|unlinkSync|createReadStream|"
+    r"file_get_contents|file_put_contents|open)$"
 )
 PRIVILEGED_IDENT_RE = re.compile(
     r"\b(?:createAdminClient|supabaseAdmin|service_role|SUPABASE_SERVICE_ROLE_KEY|ServiceRole)\b"
 )
 TAINT_SOURCE_RE = re.compile(
-    r"\b(?:req\.(?:body|query|params|headers)|request\.(?:json|formData|text|headers|args|form|get_json)|"
-    r"searchParams\.get|c\.req\.(?:json|query|param)|ctx\.request\.body|r\.URL\.Query|r\.FormValue|"
-    r"event\.data)\b"
+    r"(?:\b(?:(?:req|request|context\.request)\.(?:body|query|params|headers|cookies|json|formData|text|blob|arrayBuffer|"
+    r"nextUrl\.searchParams|url\.queryParameters|uri\.queryParameters|args|form|values|get_json|data|files|"
+    r"GET|POST|COOKIES|query_params|path_params|Query|Form|Body|Headers|RouteValues|getParameter|getHeader|"
+    r"content|parameters|query_parameters|request_parameters|raw_post)|"
+    r"searchParams\.get(?:All)?|new\s+URL\s*\(\s*(?:req|request)\.url\s*\)\.searchParams|"
+    r"c\.req\.(?:json|query|queries|param|header|parseBody|text)|"
+    r"(?:c|ctx)\.(?:request\.body|query|params|Query|Param|PostForm|ShouldBind\w*|Bind\w*|FormValue|QueryParam)|"
+    r"r\.(?:URL\.Query|FormValue|PostFormValue|Body|Header)|"
+    r"event\.(?:body|queryStringParameters|pathParameters|headers|data)|"
+    r"Uri\.base\.queryParameters)\b|"
+    r"\bparams\s*\[|\$(?:request|req)->(?:input|query|post|all|get|cookie|header|validated|only|file)\b|"
+    r"\$_(?:GET|POST|REQUEST|COOKIE|FILES)\b)"
+)
+WIRE_BOUND_PARAM_RE = re.compile(
+    r"\[From(?:Body|Query|Route|Form)\]|@(?:RequestParam|RequestBody|PathVariable)\b"
 )
 SSRF_VALIDATOR_RE = re.compile(
     r"\b(?:isPrivateIp|isAllowedUrl|validateWebhookUrl|assertSafeUrl|ssrf|allowedHosts|blockPrivate|validateUrl)\b",
@@ -304,27 +361,36 @@ OUTBOX_OR_RETRY_RE = re.compile(
 )
 SQL_KEYWORD_RE = re.compile(r"\b(?:SELECT|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b", re.IGNORECASE)
 
+CLASS_NODE_TYPES = {
+    "class_declaration", "class_definition", "struct_item", "impl_item",
+    "class", "module", "class_specifier", "struct_specifier",
+    "struct_declaration", "protocol_declaration", "extension_declaration",
+    "trait_declaration", "mixin_declaration",
+}
 FUNCTION_NODE_TYPES = {
     "function_declaration", "method_definition", "arrow_function", "function_expression",
     "function_definition", "method_declaration", "local_function_statement",
-    "constructor_declaration", "function_item",
+    "constructor_declaration", "function_item", "method", "singleton_method", "init_declaration",
 }
 CALL_NODE_TYPES = {
     "call_expression", "call", "invocation_expression", "method_invocation", "new_expression",
+    "member_call_expression", "scoped_call_expression", "function_call_expression",
 }
 LOOP_NODE_TYPES = {
     "for_statement", "for_in_statement", "for_of_statement", "while_statement",
     "do_statement", "foreach_statement", "enhanced_for_statement", "loop_expression",
+    "for_range_loop", "until",
 }
 CATCH_NODE_TYPES = {
-    "catch_clause", "except_clause", "catch_declaration",
+    "catch_clause", "except_clause", "catch_declaration", "rescue",
 }
 COMMENT_NODE_TYPES = {
-    "comment", "line_comment", "block_comment",
+    "comment", "line_comment", "block_comment", "documentation_comment",
 }
 STRING_NODE_TYPES = {
     "string", "string_literal", "interpreted_string_literal", "raw_string_literal",
-    "verbatim_string_literal", "template_string", "string_content",
+    "verbatim_string_literal", "template_string", "string_content", "encapsed_string",
+    "line_string_literal",
 }
 
 
@@ -348,9 +414,38 @@ def strip_comments_ast(root: tree_sitter.Node, src: bytes) -> str:
 
 
 def extract_callee_name(call_node: tree_sitter.Node, src: bytes) -> str:
-    if call_node.type == "new_expression":
+    ctype = call_node.type
+    if ctype == "new_expression":
         ctor = call_node.child_by_field_name("constructor")
         return "new " + node_text(ctor, src).strip() if ctor else ""
+    if ctype == "member_call_expression":
+        obj = call_node.child_by_field_name("object")
+        name = call_node.child_by_field_name("name")
+        if obj and name:
+            return f"{node_text(obj, src).strip()}.{node_text(name, src).strip()}".replace("->", ".")
+        if name:
+            return node_text(name, src).strip()
+    if ctype == "scoped_call_expression":
+        scope = call_node.child_by_field_name("scope")
+        name = call_node.child_by_field_name("name")
+        if scope and name:
+            return f"{node_text(scope, src).strip()}.{node_text(name, src).strip()}"
+        if name:
+            return node_text(name, src).strip()
+    if ctype == "call":
+        recv = call_node.child_by_field_name("receiver")
+        meth = call_node.child_by_field_name("method")
+        if recv and meth:
+            return f"{node_text(recv, src).strip()}.{node_text(meth, src).strip()}"
+        if meth:
+            return node_text(meth, src).strip()
+    if ctype == "method_invocation":
+        obj = call_node.child_by_field_name("object")
+        name = call_node.child_by_field_name("name")
+        if obj and name:
+            return f"{node_text(obj, src).strip()}.{node_text(name, src).strip()}"
+        if name:
+            return node_text(name, src).strip()
     fn = (
         call_node.child_by_field_name("function")
         or call_node.child_by_field_name("name")
@@ -358,14 +453,7 @@ def extract_callee_name(call_node: tree_sitter.Node, src: bytes) -> str:
     )
     if not fn:
         return ""
-    if call_node.type == "method_invocation":
-        obj = call_node.child_by_field_name("object")
-        name = call_node.child_by_field_name("name")
-        if obj and name:
-            return f"{node_text(obj, src).strip()}.{node_text(name, src).strip()}"
-        if name:
-            return node_text(name, src).strip()
-    txt = node_text(fn, src).strip()
+    txt = node_text(fn, src).strip().replace("->", ".")
     return txt.splitlines()[0][:120] if txt else ""
 
 
@@ -379,9 +467,31 @@ def extract_call_args(call_node: tree_sitter.Node) -> list[tree_sitter.Node]:
             if ch.type in ("arguments", "argument_list", "value_arguments"):
                 args_node = ch
                 break
+            if ch.type in ("argument_part", "call_suffix"):
+                for sub in ch.named_children:
+                    if sub.type in ("arguments", "argument_list", "value_arguments"):
+                        args_node = sub
+                        break
+                if args_node:
+                    break
+    elif args_node.type == "argument_part":
+        for sub in args_node.named_children:
+            if sub.type in ("arguments", "argument_list"):
+                args_node = sub
+                break
     if not args_node:
         return []
-    return [c for c in args_node.named_children if c.type not in COMMENT_NODE_TYPES]
+    out: list[tree_sitter.Node] = []
+    for c in args_node.named_children:
+        if c.type in COMMENT_NODE_TYPES:
+            continue
+        if c.type in ("argument", "value_argument") and c.named_children:
+            # Unwrap Dart/PHP/Swift argument wrapper to the inner expression
+            inner = [x for x in c.named_children if x.type not in COMMENT_NODE_TYPES]
+            out.append(inner[-1] if inner else c)
+        else:
+            out.append(c)
+    return out
 
 
 def infer_function_name(fn_node: tree_sitter.Node, src: bytes) -> tuple[str, bool]:
@@ -396,6 +506,34 @@ def infer_function_name(fn_node: tree_sitter.Node, src: bytes) -> tuple[str, boo
     name_node = fn_node.child_by_field_name("name")
     if name_node:
         return node_text(name_node, src).strip(), is_exported
+
+    # Dart: function_declaration / method_declaration -> [method_signature ->] function_signature/getter_signature/setter_signature
+    for ch in fn_node.named_children:
+        if ch.type == "method_signature":
+            for sub in ch.named_children:
+                n = sub.child_by_field_name("name")
+                if n:
+                    return node_text(n, src).strip(), is_exported
+                for leaf in sub.named_children:
+                    if leaf.type == "identifier":
+                        return node_text(leaf, src).strip(), is_exported
+        elif ch.type in ("function_signature", "getter_signature", "setter_signature", "constructor_signature"):
+            n = ch.child_by_field_name("name")
+            if n:
+                return node_text(n, src).strip(), is_exported
+
+    # C/C++: function_definition -> declarator (function_declarator) -> declarator (identifier / field_identifier / qualified_identifier)
+    decl = fn_node.child_by_field_name("declarator")
+    if decl:
+        cur = decl
+        for _ in range(4):
+            if cur.type in ("identifier", "field_identifier", "qualified_identifier", "destructor_name"):
+                return node_text(cur, src).strip().split("::")[-1], is_exported
+            nxt = cur.child_by_field_name("declarator")
+            if nxt:
+                cur = nxt
+            else:
+                break
 
     # Arrow/function expression assigned to variable or object property
     parent = fn_node.parent
@@ -432,15 +570,49 @@ def collect_decorators(fn_node: tree_sitter.Node, src: bytes) -> list[str]:
 def collect_params(fn_node: tree_sitter.Node, src: bytes) -> list[str]:
     pnode = fn_node.child_by_field_name("parameters") or fn_node.child_by_field_name("parameter")
     if not pnode:
-        return []
+        # Dart: formal_parameter_list inside function_signature / method_signature
+        for ch in fn_node.named_children:
+            if ch.type == "method_signature":
+                for sub in ch.named_children:
+                    for sub2 in sub.named_children:
+                        if sub2.type == "formal_parameter_list":
+                            pnode = sub2
+                            break
+            elif ch.type == "function_signature":
+                for sub in ch.named_children:
+                    if sub.type == "formal_parameter_list":
+                        pnode = sub
+                        break
+            elif ch.type in ("formal_parameters", "method_parameters", "parameter_list"):
+                pnode = ch
+                break
+        # C/C++: parameter_list inside function_declarator
+        if not pnode:
+            decl = fn_node.child_by_field_name("declarator")
+            if decl:
+                pnode = decl.child_by_field_name("parameters")
     params: list[str] = []
-    for ch in pnode.named_children:
-        if ch.type in COMMENT_NODE_TYPES:
-            continue
-        ident = ch.child_by_field_name("pattern") or ch.child_by_field_name("name") or ch
-        txt = node_text(ident, src).strip()
-        if txt and len(txt) <= 60:
-            params.append(txt.split(":")[0].split("=")[0].strip())
+    if pnode:
+        for ch in pnode.named_children:
+            if ch.type in COMMENT_NODE_TYPES:
+                continue
+            ident = (
+                ch.child_by_field_name("pattern")
+                or ch.child_by_field_name("name")
+                or ch.child_by_field_name("declarator")
+                or ch
+            )
+            txt = node_text(ident, src).strip().lstrip("$&*")
+            if txt and len(txt) <= 60:
+                params.append(txt.split(":")[0].split("=")[0].strip().lstrip("$"))
+    else:
+        # Swift: direct `parameter` children on function_declaration
+        for ch in fn_node.named_children:
+            if ch.type == "parameter":
+                n = ch.child_by_field_name("name") or ch
+                txt = node_text(n, src).strip()
+                if txt and len(txt) <= 60:
+                    params.append(txt.split(":")[0].strip())
     return params
 
 
@@ -477,6 +649,7 @@ def analyze_ast_file(
     symbols: list[FunctionSymbol] = []
     entrypoints: list[dict[str, Any]] = []
     csharp_namespace = ""
+    class_auth_guards: dict[str, list[str]] = defaultdict(list)
 
     # 1. Extract imports, exports, C# namespace, and top-level route registrations via AST walk
     fn_nodes: list[tuple[tree_sitter.Node, str]] = []  # (node, enclosing_class)
@@ -490,8 +663,13 @@ def analyze_ast_file(
             continue
 
         next_cls = cls_name
-        if ctype in ("class_declaration", "class_definition", "struct_item", "impl_item"):
+        if ctype in CLASS_NODE_TYPES:
             cname_node = cur.child_by_field_name("name") or cur.child_by_field_name("type")
+            if not cname_node:
+                for ch in cur.named_children:
+                    if ch.type in ("type_identifier", "constant", "identifier", "name"):
+                        cname_node = ch
+                        break
             if cname_node:
                 next_cls = node_text(cname_node, src_bytes).strip()
 
@@ -548,12 +726,38 @@ def analyze_ast_file(
                 nnode = cur.child_by_field_name("name")
                 if nnode:
                     imports.append(node_text(nnode, src_bytes).strip())
+        elif ext == ".dart":
+            if ctype == "configurable_uri":
+                spec = node_text(cur, src_bytes).strip().strip("'\"")
+                if spec:
+                    imports.append(spec)
+        elif ext == ".php":
+            if ctype == "namespace_use_clause":
+                spec = node_text(cur, src_bytes).strip().split()[0].lstrip("\\")
+                if spec:
+                    imports.append(spec)
+        elif ext == ".rb":
+            if ctype == "call":
+                callee_rb = extract_callee_name(cur, src_bytes)
+                if callee_rb in ("require_relative", "require"):
+                    rargs = extract_call_args(cur)
+                    if rargs and rargs[0].type in STRING_NODE_TYPES:
+                        imports.append(node_text(rargs[0], src_bytes).strip().strip("'\""))
+                elif callee_rb == "before_action" and cls_name:
+                    btxt = node_text(cur, src_bytes)
+                    if re.search(r"authenticate|require_login|require_user|authorize|verify_session", btxt, re.IGNORECASE):
+                        class_auth_guards[cls_name].append(btxt[:60])
+        elif ext in C_CPP_EXTS:
+            if ctype == "preproc_include":
+                pnode = cur.child_by_field_name("path")
+                if pnode and pnode.type == "string_literal":
+                    imports.append(node_text(pnode, src_bytes).strip().strip('"'))
 
         # Collect function/method nodes
         if ctype in FUNCTION_NODE_TYPES:
             fn_nodes.append((cur, cls_name))
 
-        # Top-level / framework route registration calls (Express, Hono, Fastify, Go, C# Minimal API, Rust, Deno.serve)
+        # Top-level / framework route registration calls (Express, Hono, Fastify, Go, C# Minimal API, Rust, PHP, Ruby, Dart, Swift, Deno.serve)
         if not test_file and ctype in CALL_NODE_TYPES:
             callee = extract_callee_name(cur, src_bytes)
             line = cur.start_point[0] + 1
@@ -581,6 +785,26 @@ def analyze_ast_file(
                     args = extract_call_args(cur)
                     path_arg = node_text(args[0], src_bytes).strip().strip('"') if args and args[0].type in STRING_NODE_TYPES else ""
                     entrypoints.append({"kind": f"Minimal API {method} {path_arg}".strip(), "line": line, "isMutation": method != "GET"})
+            elif ext == ".php":
+                if re.search(r"^Route\.(get|post|put|patch|delete|any)$", callee, re.IGNORECASE):
+                    method = callee.split(".")[-1].upper()
+                    args = extract_call_args(cur)
+                    path_arg = node_text(args[0], src_bytes).strip().strip("'\"") if args and args[0].type in STRING_NODE_TYPES else ""
+                    entrypoints.append({"kind": f"PHP Route {method} {path_arg}".strip(), "line": line, "isMutation": method != "GET"})
+            elif ext == ".rb":
+                if callee in ("get", "post", "put", "patch", "delete") and not cls_name:
+                    method = callee.upper()
+                    args = extract_call_args(cur)
+                    path_arg = node_text(args[0], src_bytes).strip().strip("'\"") if args and args[0].type in STRING_NODE_TYPES else ""
+                    entrypoints.append({"kind": f"Ruby Route {method} {path_arg}".strip(), "line": line, "isMutation": method != "GET"})
+            elif ext == ".swift":
+                if re.search(r"(?:^|\.)(?:app|routes)\.(get|post|put|patch|delete)$", callee, re.IGNORECASE):
+                    method = callee.split(".")[-1].upper()
+                    entrypoints.append({"kind": f"Swift Route {method}", "line": line, "isMutation": method != "GET"})
+            elif ext == ".dart":
+                if re.search(r"(?:^|\.)router\.(get|post|put|patch|delete)$", callee, re.IGNORECASE):
+                    method = callee.split(".")[-1].upper()
+                    entrypoints.append({"kind": f"Dart Route {method}", "line": line, "isMutation": method != "GET"})
 
         # Push children in reverse order for deterministic top-down traversal
         for ch in reversed(cur.children):
@@ -671,14 +895,38 @@ def analyze_ast_file(
                     sym.is_entrypoint = True
                     sym.entrypoint_kind = f"Rust {method} {m.group(2)}"
                     sym.is_mutation_entrypoint = method != "GET"
+            elif ext == ".php":
+                m = re.search(r"#\[Route\s*\(\s*['\"]([^'\"]+)['\"]", dec_joined)
+                if m:
+                    sym.is_entrypoint = True
+                    sym.entrypoint_kind = f"PHP Route {m.group(1)} ({qualname})"
+                    sym.is_mutation_entrypoint = bool(re.search(r"POST|PUT|PATCH|DELETE", dec_joined, re.IGNORECASE)) or name in ("store", "update", "destroy")
+                elif cls_name.endswith("Controller") and name in ("store", "update", "destroy", "index", "show", "__invoke"):
+                    sym.is_entrypoint = True
+                    sym.entrypoint_kind = f"PHP Controller ({qualname})"
+                    sym.is_mutation_entrypoint = name in ("store", "update", "destroy", "__invoke")
+            elif ext == ".rb":
+                if cls_name.endswith("Controller") and name in ("create", "update", "destroy", "index", "show"):
+                    sym.is_entrypoint = True
+                    sym.entrypoint_kind = f"Rails Controller ({qualname})"
+                    sym.is_mutation_entrypoint = name in ("create", "update", "destroy")
+            elif ext == ".dart":
+                if name == "onRequest" and "routes/" in lower_rel:
+                    sym.is_entrypoint = True
+                    sym.entrypoint_kind = f"Dart Frog ({rel})"
+                    sym.is_mutation_entrypoint = True
 
             if sym.is_entrypoint:
                 entrypoints.append({"kind": sym.entrypoint_kind, "line": start_line, "isMutation": sym.is_mutation_entrypoint, "symbol": sym_id})
 
+        # Class-level controller auth guards (e.g. Rails before_action)
+        if cls_name and class_auth_guards.get(cls_name):
+            sym.auth_guards.extend(class_auth_guards[cls_name])
+
         # Decorator-based auth guards
         if re.search(r"\[AllowAnonymous\]", dec_joined):
             sym.has_allow_anonymous = True
-        if re.search(r"\[Authorize\s*\([^)]*(?:Roles|Policy)|@(?:PreAuthorize|Secured|RolesAllowed)", dec_joined):
+        if re.search(r"\[Authorize\s*\([^)]*(?:Roles|Policy)|@(?:PreAuthorize|Secured|RolesAllowed)|#\[IsGranted", dec_joined):
             sym.tenant_guards.append(dec_joined[:60])
         elif re.search(r"\[Authorize\b|@login_required\b|@permission_required\b", dec_joined):
             sym.auth_guards.append(dec_joined[:60])
@@ -687,9 +935,25 @@ def analyze_ast_file(
         fn_body = fn_node.child_by_field_name("body") or fn_node
         fn_clean = strip_comments_ast(fn_body, src_bytes)
         tainted_vars: set[str] = set()
-        for p in params:
-            if p.lower() in ("req", "request", "body", "payload", "input", "raw", "params", "query", "event", "formdata", "ctx"):
+        # Seed parameter taint ONLY when the framework binds untrusted wire values directly to
+        # parameters (Next.js exported "use server" actions, or explicit [FromBody]/@RequestParam bindings).
+        # Never blindly taint bare `req`/`request` objects or `: Request` return types; real untrusted
+        # reads (req.body, req.query, req.json(), searchParams, $request->input(), params[...]) are
+        # matched directly via TAINT_SOURCE_RE across every function.
+        if is_use_server and is_exported:
+            for p in params:
                 tainted_vars.add(p)
+        else:
+            pnode_bind = fn_node.child_by_field_name("parameters") or fn_node.child_by_field_name("parameter")
+            if pnode_bind:
+                for pch in pnode_bind.named_children:
+                    ptxt = node_text(pch, src_bytes)
+                    if WIRE_BOUND_PARAM_RE.search(ptxt):
+                        pident = pch.child_by_field_name("pattern") or pch.child_by_field_name("name") or pch.child_by_field_name("declarator")
+                        if pident:
+                            pname = node_text(pident, src_bytes).strip().lstrip("$&*")
+                            if pname:
+                                tainted_vars.add(pname)
 
         has_ssrf_guard = bool(SSRF_VALIDATOR_RE.search(fn_clean))
         has_timeout_in_fn = bool(TIMEOUT_TOKEN_RE.search(fn_clean))
@@ -711,18 +975,28 @@ def analyze_ast_file(
             next_loop = loop_depth + 1 if btype in LOOP_NODE_TYPES else loop_depth
 
             # Taint propagation on variable declarations / assignments
-            if btype in ("variable_declarator", "assignment_expression", "assignment", "augmented_assignment", "short_var_declaration"):
-                lhs = bcur.child_by_field_name("name") or bcur.child_by_field_name("left")
+            if btype in (
+                "variable_declarator", "assignment_expression", "assignment", "augmented_assignment",
+                "short_var_declaration", "initialized_variable_definition", "property_declaration", "init_declarator",
+            ):
+                lhs = bcur.child_by_field_name("name") or bcur.child_by_field_name("left") or bcur.child_by_field_name("declarator")
                 rhs = bcur.child_by_field_name("value") or bcur.child_by_field_name("right")
+                if not lhs and btype == "property_declaration":
+                    # Swift: `let u = req.url`
+                    for ch in bcur.named_children:
+                        if ch.type == "pattern":
+                            lhs = ch
+                        elif ch.type not in ("value_binding_pattern", "type_annotation", "modifiers"):
+                            rhs = ch
                 if lhs and rhs:
                     rhs_txt = node_text(rhs, src_bytes)
                     rhs_tainted = bool(TAINT_SOURCE_RE.search(rhs_txt)) or any(
-                        re.search(rf"\b{re.escape(tv)}\b", rhs_txt) for tv in tainted_vars
+                        re.search(rf"(?<![A-Za-z0-9_])\$?{re.escape(tv)}\b", rhs_txt) for tv in tainted_vars
                     )
                     if rhs_tainted and not SSRF_VALIDATOR_RE.search(rhs_txt):
                         lhs_txt = node_text(lhs, src_bytes)
-                        for ident in re.findall(r"\b([A-Za-z_$][A-Za-z0-9_$]*)\b", lhs_txt):
-                            if ident not in ("const", "let", "var", "await"):
+                        for ident in re.findall(r"\$?([A-Za-z_][A-Za-z0-9_]*)\b", lhs_txt):
+                            if ident not in ("const", "let", "var", "final", "await"):
                                 tainted_vars.add(ident)
 
             # Swallowed exception check (only on mutating/auth non-test functions)
@@ -782,7 +1056,7 @@ def analyze_ast_file(
 
                         def arg_is_tainted(txt: str) -> bool:
                             return bool(TAINT_SOURCE_RE.search(txt)) or any(
-                                re.search(rf"\b{re.escape(tv)}\b", txt) for tv in tainted_vars
+                                re.search(rf"(?<![A-Za-z0-9_])\$?{re.escape(tv)}\b", txt) for tv in tainted_vars
                             )
 
                         # 1. SQL Injection Taint
@@ -790,9 +1064,11 @@ def analyze_ast_file(
                             a0 = args[0]
                             is_dynamic_sql = (
                                 (a0.type == "template_string" and "${" in first_arg_txt)
-                                or (a0.type == "binary_expression" and "+" in first_arg_txt)
-                                or (a0.type == "string" and first_arg_txt.startswith(("f\"", "f'")))
-                                or (a0.type == "identifier" and first_arg_txt.strip() in tainted_vars)
+                                or (a0.type == "binary_expression" and ("+" in first_arg_txt or " . " in first_arg_txt or "." in first_arg_txt))
+                                or (a0.type == "string" and (first_arg_txt.startswith(("f\"", "f'")) or "#{" in first_arg_txt))
+                                or (a0.type == "encapsed_string" and "$" in first_arg_txt)
+                                or (a0.type == "string_literal" and ("$" in first_arg_txt or "#{" in first_arg_txt))
+                                or (a0.type in ("identifier", "variable_name") and first_arg_txt.strip().lstrip("$") in tainted_vars)
                             )
                             if is_dynamic_sql and (SQL_KEYWORD_RE.search(first_arg_txt) or arg_is_tainted(first_arg_txt)):
                                 add_hotspot_fn(
@@ -820,7 +1096,7 @@ def analyze_ast_file(
                         if CMD_SINK_RE.search(callee) and not re.search(r"(?:storage\.sql|regex|re|pattern)\.exec$", callee, re.IGNORECASE):
                             is_eval = callee in ("eval", "new Function")
                             is_shell_true = "shell=True" in all_args_txt
-                            if is_eval or is_shell_true or (callee in ("exec", "execSync", "os.system") and arg_is_tainted(first_arg_txt)):
+                            if is_eval or is_shell_true or (callee in ("exec", "execSync", "os.system", "system", "shell_exec", "passthru", "popen") and arg_is_tainted(first_arg_txt)):
                                 add_hotspot_fn(
                                     "CMD-OR-CODE-INJECTION-TAINT",
                                     rel,
@@ -903,17 +1179,6 @@ def analyze_ast_file(
                         "high",
                     )
 
-        # Privileged client write check
-        if not test_file and sym.privileged_writes:
-            if not sym.auth_guards and not sym.tenant_guards:
-                add_hotspot_fn(
-                    "PRIVILEGED-CLIENT-WRITE",
-                    rel,
-                    sym.privileged_writes[0],
-                    f"Privileged/service-role write in `{qualname}` without local auth/tenant guard (verify caller boundary)",
-                    "high",
-                )
-
         symbols.append(sym)
 
     # 3. File-level AST-clean checks (comments already stripped by real tree-sitter AST!)
@@ -922,6 +1187,10 @@ def analyze_ast_file(
             m = re.search(r"dangerouslySetInnerHTML", clean_text)
             if m:
                 add_hotspot_fn("XSS-UNSAFE-SINK", rel, clean_text[:m.start()].count("\n") + 1, "JSX `dangerouslySetInnerHTML` without visible sanitizer", "high")
+        if ext in (".vue", ".svelte") and not re.search(r"\b(?:DOMPurify|sanitize\w*)\b", raw_text):
+            m = re.search(r"\bv-html\s*=|\{@html\b", raw_text)
+            if m:
+                add_hotspot_fn("XSS-UNSAFE-SINK", rel, raw_text[:m.start()].count("\n") + 1, f"Template `{m.group(0).strip()}` renders raw HTML without visible sanitizer", "high")
 
         if re.search(r"\b(?:credentials\s*:\s*true|AllowCredentials\s*\(\s*\))\b|['\"]Access-Control-Allow-Credentials['\"][^;\n]*['\"]?true['\"]?", clean_text, re.IGNORECASE):
             m = re.search(r"\b(?:origin\s*:\s*(?:true|['\"]\*['\"])|AllowAnyOrigin\s*\(\s*\)|SetIsOriginAllowed\s*\([^)]*=>\s*true\s*\))|['\"]Access-Control-Allow-Origin['\"][^;\n]*(?:['\"]\*['\"]|req\.headers\.origin|request\.headers\.get\s*\(\s*['\"]origin['\"]\s*\))", clean_text, re.IGNORECASE)
@@ -1435,6 +1704,12 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
             files.append({"full": full_f, "rel": rel, "name": fname, "ext": ext, "size": size})
 
     file_set = {f["rel"] for f in files}
+    file_set_lower = {f.lower(): f for f in file_set}
+
+    def match_file(cand: str) -> str | None:
+        if cand in file_set:
+            return cand
+        return file_set_lower.get(cand.lower())
     language_stats: dict[str, dict[str, int]] = defaultdict(lambda: {"files": 0, "lines": 0})
     manifests: list[dict[str, str]] = []
     orientation_docs: list[str] = []
@@ -1442,6 +1717,8 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
     workspace_pkgs: dict[str, str] = {}
     ts_paths: list[tuple[str, str]] = []
     go_modules: list[tuple[str, str]] = []
+    dart_packages: list[tuple[str, str]] = []  # (dir_rel, package_name)
+    php_psr4: list[tuple[str, str]] = []  # (namespace_prefix, target_dir)
     supabase_verify_jwt: dict[str, bool] = {}
     has_monorepo = False
     total_lines = 0
@@ -1508,10 +1785,25 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
             if m:
                 go_modules.append((os.path.dirname(rel), m.group(1)))
             manifests.append({"rel": rel, "kind": "go.mod", "name": m.group(1) if m else rel})
+        elif lower_name == "pubspec.yaml":
+            pm = re.search(r"^\s*name\s*:\s*([A-Za-z0-9_]+)", text, re.MULTILINE)
+            if pm:
+                dart_packages.append((os.path.dirname(rel), pm.group(1)))
+            manifests.append({"rel": rel, "kind": "pubspec.yaml", "name": pm.group(1) if pm else rel})
+        elif lower_name == "composer.json":
+            cj = safe_json_parse(text)
+            manifests.append({"rel": rel, "kind": "composer.json", "name": (cj or {}).get("name") or rel})
+            if isinstance(cj, dict):
+                base_dir = os.path.dirname(rel)
+                for ns_prefix, target_path in ((cj.get("autoload") or {}).get("psr-4") or {}).items():
+                    if isinstance(target_path, str):
+                        full_t = to_posix(os.path.normpath(os.path.join(base_dir, target_path))) if base_dir else target_path.rstrip("/")
+                        php_psr4.append((ns_prefix.strip("\\"), full_t.rstrip("/")))
         elif lower_name in (
             "pyproject.toml", "requirements.txt", "cargo.toml", "pom.xml",
             "build.gradle", "build.gradle.kts", "vercel.json", "wrangler.toml",
             "wrangler.jsonc", "docker-compose.yml", "docker-compose.yaml",
+            "gemfile", "package.swift", "cmakelists.txt", "makefile", "mix.exs",
         ) or rel.endswith("supabase/config.toml"):
             manifests.append({"rel": rel, "kind": lower_name})
             if rel.endswith("supabase/config.toml"):
@@ -1575,14 +1867,28 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
                 all_entrypoints.append({"rel": rel, "kind": f"Vercel Crons ({len(vcfg['crons'])})", "line": 1, "isMutation": True, "subsystem": sub_name})
                 sub["entrypoints"] += len(vcfg["crons"])
 
-        ts_lang = TS_LANG_BY_EXT.get(ext)
-        if not ts_lang:
-            continue
+        parse_text = text
+        parse_bytes = bdata
+        if ext in (".vue", ".svelte"):
+            sfc_script, sfc_lang = extract_sfc_script(text)
+            if not sfc_script.strip():
+                if not test_file and not re.search(r"\b(?:DOMPurify|sanitize\w*)\b", text):
+                    xm = re.search(r"\bv-html\s*=|\{@html\b", text)
+                    if xm:
+                        add_hotspot("XSS-UNSAFE-SINK", rel, text[:xm.start()].count("\n") + 1, f"Template `{xm.group(0).strip()}` renders raw HTML without visible sanitizer", "high")
+                continue
+            ts_lang = sfc_lang
+            parse_text = sfc_script
+            parse_bytes = sfc_script.encode("utf-8", errors="replace")
+        else:
+            ts_lang = TS_LANG_BY_EXT.get(ext)
+            if not ts_lang:
+                continue
         parser = get_ts_parser(ts_lang)
         if not parser:
             continue
 
-        res = analyze_ast_file(rel, ext, text, bdata, parser, test_file, hotspots, add_hotspot)
+        res = analyze_ast_file(rel, ext, text if ext in (".vue", ".svelte") else parse_text, parse_bytes, parser, test_file, hotspots, add_hotspot)
         ast_files_parsed += 1
         ast_results[rel] = res
         if res["csharp_namespace"]:
@@ -1638,6 +1944,54 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
                 for cand in (to_posix(os.path.join(os.path.dirname(rel), f"{spec}.rs")), to_posix(os.path.join(os.path.dirname(rel), spec, "mod.rs"))):
                     if cand in file_set and cand != rel:
                         resolved_targets.add(cand)
+            elif ext == ".dart":
+                if spec.startswith("package:"):
+                    pkg_rest = spec[len("package:"):]
+                    pkg_name, _, sub_path = pkg_rest.partition("/")
+                    for ddir, dname in dart_packages:
+                        if dname == pkg_name and sub_path:
+                            cand = to_posix(os.path.normpath(os.path.join(ddir, "lib", sub_path))) if ddir else f"lib/{sub_path}"
+                            hit = match_file(cand)
+                            if hit and hit != rel:
+                                resolved_targets.add(hit)
+                elif not spec.startswith("dart:"):
+                    cand = to_posix(os.path.normpath(os.path.join(os.path.dirname(rel), spec)))
+                    hit = match_file(cand)
+                    if hit and hit != rel:
+                        resolved_targets.add(hit)
+            elif ext == ".php":
+                matched_psr = False
+                for ns_pref, tdir in php_psr4:
+                    if spec.startswith(ns_pref + "\\"):
+                        rest_p = spec[len(ns_pref) + 1:].replace("\\", "/")
+                        hit = match_file(f"{tdir}/{rest_p}.php")
+                        if hit and hit != rel:
+                            resolved_targets.add(hit)
+                            matched_psr = True
+                if not matched_psr and spec.startswith("App\\"):
+                    hit = match_file(f"app/{spec[4:].replace(chr(92), '/')}.php")
+                    if hit and hit != rel:
+                        resolved_targets.add(hit)
+            elif ext == ".rb":
+                base_rb = to_posix(os.path.normpath(os.path.join(os.path.dirname(rel), spec)))
+                for cand in (base_rb, f"{base_rb}.rb"):
+                    hit = match_file(cand)
+                    if hit and hit != rel:
+                        resolved_targets.add(hit)
+            elif ext in C_CPP_EXTS:
+                inc_base = to_posix(os.path.normpath(os.path.join(os.path.dirname(rel), spec)))
+                stem = os.path.splitext(inc_base)[0]
+                for cand in (inc_base, f"{stem}.cpp", f"{stem}.cc", f"{stem}.c", spec):
+                    hit = match_file(cand)
+                    if hit and hit != rel:
+                        resolved_targets.add(hit)
+
+        if ext == ".swift":
+            # Swift files in the same target share module-level visibility without per-file imports
+            sw_dir = os.path.dirname(rel)
+            for other_rel in ast_results:
+                if other_rel != rel and other_rel.endswith(".swift") and os.path.dirname(other_rel) == sw_dir:
+                    resolved_targets.add(other_rel)
 
         for tgt in resolved_targets:
             if not is_test_file(rel):
@@ -1736,7 +2090,7 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
             })
 
             if sym.is_mutation_entrypoint and not is_auth_or_health and not guards_on_chain and not has_global_middleware:
-                if sym.entrypoint_kind.startswith(("HTTP ", "Server Action", "Python ", "ASP.NET ", "JVM ", "Rust ")):
+                if sym.entrypoint_kind.startswith(("HTTP ", "Server Action", "Python ", "ASP.NET ", "JVM ", "Rust ", "PHP ", "Rails ", "Dart ", "Swift ")):
                     add_hotspot(
                         "UNPROTECTED-MUTATION-PATH",
                         sym.rel,
@@ -1744,6 +2098,72 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
                         f"Mutating entrypoint `{sym.entrypoint_kind}` reaches DB/state write with no visible auth guard along call chain: `{chain_str}`",
                         "high",
                     )
+
+    # Pass 4b: Call-graph & boundary-aware PRIVILEGED-CLIENT-WRITE check (deduplicated per file)
+    file_has_auth_guard: dict[str, bool] = {}
+    for rel_f, syms_f in symbols_by_file.items():
+        file_has_auth_guard[rel_f] = any(s.auth_guards or s.tenant_guards for s in syms_f)
+
+    unguarded_priv_by_file: dict[str, list[FunctionSymbol]] = defaultdict(list)
+    for sym in all_symbols.values():
+        if not sym.privileged_writes or is_test_file(sym.rel) or is_legacy_path(sym.rel):
+            continue
+        if sym.auth_guards or sym.tenant_guards:
+            continue
+        fn_m = re.match(r"^supabase/functions/([^/]+)/", sym.rel)
+        if fn_m and supabase_verify_jwt.get(fn_m.group(1)):
+            continue
+        # Check call_graph predecessors: suppress ONLY when ALL reaching caller paths hit an auth/tenant guard
+        if sym.symbol_id in call_graph and call_graph.in_degree(sym.symbol_id) > 0:
+            visited_up: set[str] = {sym.symbol_id}
+            bqueue: list[tuple[str, int]] = [(sym.symbol_id, 0)]
+            saw_guard_branch = False
+            has_unguarded_branch = False
+            while bqueue and not has_unguarded_branch:
+                cur_up, depth = bqueue.pop(0)
+                if depth >= 6:
+                    has_unguarded_branch = True
+                    break
+                for pred_id in call_graph.predecessors(cur_up):
+                    if pred_id in visited_up:
+                        continue
+                    visited_up.add(pred_id)
+                    pred_sym = all_symbols.get(pred_id)
+                    if not pred_sym:
+                        continue
+                    pred_fn_m = re.match(r"^supabase/functions/([^/]+)/", pred_sym.rel)
+                    pred_guarded = bool(
+                        pred_sym.auth_guards
+                        or pred_sym.tenant_guards
+                        or (pred_fn_m and supabase_verify_jwt.get(pred_fn_m.group(1)))
+                    )
+                    if pred_guarded:
+                        saw_guard_branch = True
+                        continue
+                    if pred_sym.is_entrypoint or call_graph.in_degree(pred_id) == 0:
+                        has_unguarded_branch = True
+                        break
+                    bqueue.append((pred_id, depth + 1))
+            if saw_guard_branch and not has_unguarded_branch:
+                continue
+        # Single-entrypoint Edge Function DI callbacks (e.g. createAdminHandler({ authenticate, rpc }))
+        elif fn_m:
+            if file_has_auth_guard.get(sym.rel):
+                continue
+        unguarded_priv_by_file[sym.rel].append(sym)
+
+    for rel_f, syms_u in unguarded_priv_by_file.items():
+        syms_u.sort(key=lambda s: s.privileged_writes[0])
+        first_sym = syms_u[0]
+        names = ", ".join(f"`{s.qualname}`" for s in syms_u[:4])
+        extra = f" (+{len(syms_u) - 4} more)" if len(syms_u) > 4 else ""
+        add_hotspot(
+            "PRIVILEGED-CLIENT-WRITE",
+            rel_f,
+            first_sym.privileged_writes[0],
+            f"Privileged/service-role write in {names}{extra} without visible caller/JWT auth guard (verify entrypoint boundary)",
+            "high",
+        )
 
     # Sibling guard outlier check
     for gdir, items in route_dir_groups.items():

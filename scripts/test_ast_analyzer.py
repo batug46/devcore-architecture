@@ -248,6 +248,285 @@ WITH CHECK ((auth.jwt() -> 'raw_user_meta_data' ->> 'role') = 'admin');
                 f"Expected 003_bad_policy.sql in BOLA hits, got: {bola_hits}",
             )
 
+    def test_6_expanded_languages_dart_php_ruby_swift_cpp_vue(self) -> None:
+        """
+        Expanded languages (Dart/Flutter, PHP/Laravel, Ruby/Rails, Swift, C++, Vue) must receive
+        first-class AST symbol extraction, cross-file import/call-graph resolution, and taint/XSS checks.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            write_fixture_files(
+                tmp,
+                {
+                    "pubspec.yaml": "name: courier_app\n",
+                    "lib/services/api.dart": """
+class ApiService {
+  Future<void> pushOrder(dynamic req) async {
+    final target = req.query['callback'];
+    await http.post(target);
+  }
+}
+""",
+                    "lib/controllers/order_controller.dart": """
+import 'package:courier_app/services/api.dart';
+
+class OrderController {
+  Future<void> submit(dynamic req) async {
+    await pushOrder(req);
+  }
+}
+""",
+                    "composer.json": '{"name":"demo/app","autoload":{"psr-4":{"App\\\\":"app/"}}}',
+                    "app/Services/BillingService.php": """<?php
+namespace App\\Services;
+class BillingService {
+    public function charge($id) {
+        DB::statement("DELETE FROM invoices WHERE id = " . $_GET['id']);
+    }
+}
+""",
+                    "app/Http/Controllers/OrderController.php": """<?php
+namespace App\\Http\\Controllers;
+use App\\Services\\BillingService;
+class OrderController {
+    #[Route('/orders', methods: ['POST'])]
+    public function store(Request $request) {
+        $url = $request->input('webhook_url');
+        Http::post($url);
+        DB::select("SELECT * FROM orders WHERE id = " . $request->query('id'));
+        $this->billing->charge($request->input('id'));
+    }
+}
+""",
+                    "app/controllers/orders_controller.rb": """
+require_relative '../services/audit'
+class OrdersController < ApplicationController
+  before_action :authenticate_user!
+  def create
+    ActiveRecord::Base.connection.execute("SELECT * FROM orders WHERE id = #{params[:id]}")
+  end
+end
+""",
+                    "app/services/audit.rb": """
+class AuditService
+  def record(id)
+    id
+  end
+end
+""",
+                    "Sources/App/ApiClient.swift": """
+import Foundation
+class ApiClient {
+  func callUpstream(req: URLRequest) async throws {
+    let target = req.url
+    try await URLSession.shared.data(for: target)
+  }
+}
+""",
+                    "native/engine.cpp": """
+#include "billing.h"
+class NativeEngine {
+public:
+  void runCmd(Request req) {
+    auto cmd = req.body;
+    system(cmd);
+  }
+};
+""",
+                    "native/billing.h": "void ping();\n",
+                    "src/components/Preview.vue": """<template>
+  <div v-html="rawHtml"></div>
+</template>
+<script setup lang="ts">
+export function formatPreview(raw: string): string {
+  return raw;
+}
+</script>
+""",
+                },
+            )
+            report = ast_analyzer.analyze_repository(tmp)
+            langs = {l["name"] for l in report["languages"]}
+            for expected in ("Dart", "PHP", "Ruby", "Swift", "C++", "Vue"):
+                self.assertIn(expected, langs, f"Missing language {expected} in {langs}")
+
+            # Verify cross-file import graph edges resolved across Dart, PHP, Ruby, C++
+            self.assertGreaterEqual(report["totals"]["importGraphEdges"], 4)
+            self.assertGreaterEqual(report["totals"]["astFilesParsed"], 9)
+
+            hotspots = report["hotspots"]
+            by_file_cat = {(h["rel"], h["category"]) for h in hotspots}
+            self.assertIn(("lib/services/api.dart", "SSRF-TAINT"), by_file_cat)
+            self.assertIn(("app/Http/Controllers/OrderController.php", "SSRF-TAINT"), by_file_cat)
+            self.assertIn(("app/Http/Controllers/OrderController.php", "SQL-INJECTION-TAINT"), by_file_cat)
+            self.assertIn(("app/controllers/orders_controller.rb", "SQL-INJECTION-TAINT"), by_file_cat)
+            self.assertIn(("native/engine.cpp", "CMD-OR-CODE-INJECTION-TAINT"), by_file_cat)
+            self.assertIn(("src/components/Preview.vue", "XSS-UNSAFE-SINK"), by_file_cat)
+
+    def test_7_no_false_alarm_on_fetch_wrapper_or_guarded_edge_helpers(self) -> None:
+        """
+        1. Custom SDK fetch wrapper `fetch: (input, init) => fetch(input, init)` must NOT flag SSRF-TAINT.
+        2. Edge Function protected by `verify_jwt = true` + entrypoint auth guard calling multiple
+           internal service_role helpers must produce 0 PRIVILEGED-CLIENT-WRITE spam.
+        3. Unguarded `verify_jwt = false` Edge Function with service_role writes must produce
+           exactly 1 consolidated PRIVILEGED-CLIENT-WRITE hotspot for that file.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            write_fixture_files(
+                tmp,
+                {
+                    "package.json": '{"name":"fixture-precision"}',
+                    "supabase/config.toml": """
+[functions.solo-game]
+verify_jwt = true
+
+[functions.public-hook]
+verify_jwt = false
+""",
+                    "src/app/api/auth/session/route.ts": """
+async function restore(access_token: string, refresh_token: string) {
+  const client = createClient(supabaseUrl, publishableKey, {
+    global: {
+      fetch: (input, init) =>
+        fetch(input, {
+          ...init,
+          cache: "no-store",
+          signal: AbortSignal.timeout(10000),
+        }),
+    },
+  });
+  return client.auth.setSession({ access_token, refresh_token });
+}
+""",
+                    "supabase/functions/solo-game/index.ts": """
+function openGame(supabaseAdmin: any, id: string) {
+  const role = "service_role";
+  return supabaseAdmin.rpc("solo_open", { id, role });
+}
+function commitMove(supabaseAdmin: any, id: string) {
+  const role = "service_role";
+  return supabaseAdmin.rpc("solo_commit", { id, role });
+}
+Deno.serve(async (req: Request) => {
+  const user = await requireAuthenticatedUser(req);
+  await openGame(admin, user.id);
+  await commitMove(admin, user.id);
+  return new Response("ok");
+});
+""",
+                    "supabase/functions/public-hook/index.ts": """
+function writeA(supabaseAdmin: any, id: string) {
+  const role = "service_role";
+  return supabaseAdmin.from("events").insert({ id, role });
+}
+function writeB(supabaseAdmin: any, id: string) {
+  const role = "service_role";
+  return supabaseAdmin.from("events").update({ id, role });
+}
+Deno.serve(async (req: Request) => {
+  await writeA(admin, "1");
+  await writeB(admin, "2");
+  return new Response("ok");
+});
+""",
+                },
+            )
+            report = ast_analyzer.analyze_repository(tmp)
+            hotspots = report["hotspots"]
+
+            # 1. No SSRF false positive on fetch(input, init) wrapper
+            ssrf_hits = [h for h in hotspots if h["category"] == "SSRF-TAINT"]
+            self.assertEqual(ssrf_hits, [], f"Unexpected SSRF false positive: {ssrf_hits}")
+
+            # 2. No helper-spam on verify_jwt=true + requireAuthenticatedUser solo-game
+            priv_hits = [h for h in hotspots if h["category"] == "PRIVILEGED-CLIENT-WRITE"]
+            priv_files = [h["rel"] for h in priv_hits]
+            self.assertNotIn("supabase/functions/solo-game/index.ts", priv_files)
+
+            # 3. Exactly 1 consolidated alert on unguarded verify_jwt=false public-hook
+            self.assertEqual(priv_files.count("supabase/functions/public-hook/index.ts"), 1)
+
+    def test_8_outbound_request_types_and_all_caller_paths_guard(self) -> None:
+        """
+        Part A: Outbound Request helpers (`fetchWithRetry(req: Request)`), `: Request` return types,
+                and safe `req.nextUrl.origin` / `req.signal` must NOT fire false SSRF-TAINT;
+                real `await req.json()` and `"use server"` Server Action params MUST fire SSRF-TAINT.
+        Part B: A shared `service_role` helper called by BOTH a guarded route and an unguarded route
+                must STILL be flagged with PRIVILEGED-CLIENT-WRITE (all caller paths must be guarded).
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            write_fixture_files(
+                tmp,
+                {
+                    "package.json": '{"name":"fixture-strict-taint-and-all-callers"}',
+                    "src/lib/httpClient.ts": """
+export async function fetchWithRetry(req: Request) {
+  return await fetch(req, { signal: AbortSignal.timeout(5000) });
+}
+export function buildUpstream(input: { url: string }): Request {
+  fetch(input.url, { signal: AbortSignal.timeout(5000) });
+  return new Request("https://api.example.com/v1");
+}
+""",
+                    "src/app/api/health/route.ts": """
+export async function POST(req: NextRequest) {
+  const internal = new URL("/api/ping", req.nextUrl.origin);
+  await fetch(internal, { signal: req.signal });
+  return Response.json({ ok: true });
+}
+""",
+                    "src/app/api/real-ssrf/route.ts": """
+export async function POST(req: NextRequest) {
+  const { callbackUrl } = await req.json();
+  await fetch(callbackUrl);
+  return Response.json({ ok: true });
+}
+""",
+                    "src/actions/hooks.ts": """
+"use server";
+export async function runWebhook(targetUrl: string) {
+  await fetch(targetUrl);
+}
+""",
+                    "src/lib/adminWrite.ts": """
+export async function wipeRecord(supabaseAdmin: any, id: string) {
+  const role = "service_role";
+  await supabaseAdmin.from("records").delete().eq("id", id);
+  return role;
+}
+""",
+                    "src/app/api/admin/wipe/route.ts": """
+import { wipeRecord } from "../../../../lib/adminWrite";
+export async function POST(req: NextRequest) {
+  await requireAdmin(req);
+  await wipeRecord(admin, "1");
+  return Response.json({ ok: true });
+}
+""",
+                    "src/app/api/orders/wipe/route.ts": """
+import { wipeRecord } from "../../../../lib/adminWrite";
+export async function POST(req: NextRequest) {
+  await wipeRecord(admin, "1");
+  return Response.json({ ok: true });
+}
+""",
+                },
+            )
+            report = ast_analyzer.analyze_repository(tmp)
+            hotspots = report["hotspots"]
+
+            ssrf_files = {h["rel"] for h in hotspots if h["category"] == "SSRF-TAINT"}
+            self.assertNotIn("src/lib/httpClient.ts", ssrf_files)
+            self.assertNotIn("src/app/api/health/route.ts", ssrf_files)
+            self.assertIn("src/app/api/real-ssrf/route.ts", ssrf_files)
+            self.assertIn("src/actions/hooks.ts", ssrf_files)
+
+            priv_files = {h["rel"] for h in hotspots if h["category"] == "PRIVILEGED-CLIENT-WRITE"}
+            self.assertIn("src/lib/adminWrite.ts", priv_files)
+
+            unprot_files = {h["rel"] for h in hotspots if h["category"] == "UNPROTECTED-MUTATION-PATH"}
+            self.assertIn("src/app/api/orders/wipe/route.ts", unprot_files)
+            self.assertNotIn("src/app/api/admin/wipe/route.ts", unprot_files)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

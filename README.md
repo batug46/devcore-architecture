@@ -23,25 +23,28 @@ For user-wide Codex discovery, install the same folder under `~/.agents/skills/`
 
 The skill requires no separate app, API key, or MCP server. It uses the host agent's permitted repository access and ships with **two local, read-only, 100% offline analyzers**:
 
-1. **Deep AST, Call-Graph, Taint & SQL Analyzer (`scripts/ast_analyzer.py` — Recommended):** Powered by `tree-sitter` (`tree-sitter-language-pack`), `networkx`, and `sqlglot`. Parses real syntax trees across TypeScript/JavaScript, Python, C#, Go, Java, Kotlin, and Rust; builds function-level call graphs (`Entrypoint -> Service -> DB/External Sink`); tracks intra-procedural taint (SQLi, SSRF, command/path injection, XSS); detects non-atomic dual-writes and N+1 loops; and chronologically replays SQL migrations to audit final live RLS/policy/`SECURITY DEFINER` state.
+1. **Deep AST, Call-Graph, Taint & SQL Analyzer (`scripts/ast_analyzer.py` — Recommended):** Powered by `tree-sitter` (`tree-sitter-language-pack`), `networkx`, and `sqlglot`. Parses real syntax trees across TypeScript/JavaScript, Vue/Svelte, Dart/Flutter, Python, C#, Go, Java, Kotlin, Swift, PHP, Ruby, Rust, and C/C++; builds function-level call graphs (`Entrypoint -> Service -> DB/External Sink`); tracks intra-procedural taint (SQLi, SSRF, command/path injection, XSS); detects non-atomic dual-writes and N+1 loops; and chronologically replays SQL migrations to audit final live RLS/policy/`SECURITY DEFINER` state.
 2. **Zero-Dependency Fallback Pre-Scanner (`scripts/scan-codebase.mjs`):** Runs automatically on Node.js whenever Python or the AST packages are not installed.
 
 ### Deep AST Analyzer Setup (Recommended, one-time)
 
-With Python 3.10+ installed:
+With Python 3.10+ installed, install dependencies from your installed skill folder (or from this repository root):
 
 ```sh
-# macOS / Linux
+# From an installed skill folder (e.g. .agents/skills/devcore-architecture or ~/.claude/skills/devcore-architecture)
+pip install -r .agents/skills/devcore-architecture/scripts/requirements.txt
+
+# Or from this repository root (macOS / Linux)
 pip install -r skills/devcore-architecture/scripts/requirements.txt
 
 # Windows
-py -3 -m pip install -r skills/devcore-architecture/scripts/requirements.txt
+py -3 -m pip install -r .agents/skills/devcore-architecture/scripts/requirements.txt
 ```
 
 Verify locally on any repository (strictly read-only):
 
 ```sh
-python skills/devcore-architecture/scripts/ast_analyzer.py /path/to/your-repo
+python .agents/skills/devcore-architecture/scripts/ast_analyzer.py /path/to/your-repo
 ```
 
 It does not deploy, benchmark, or modify projects by default.

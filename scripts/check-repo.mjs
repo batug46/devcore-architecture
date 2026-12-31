@@ -147,11 +147,36 @@ async function checkPreScanner() {
   }
 }
 
+function checkAstAnalyzer() {
+  const pyPath = resolve(skillDir, 'scripts/ast_analyzer.py');
+  const reqPath = resolve(skillDir, 'scripts/requirements.txt');
+  const pySource = read(pyPath);
+  const reqSource = read(reqPath);
+  if (pySource) {
+    const forbiddenPyImport = /^\s*(?:import|from)\s+(?:urllib(?:\.request)?|http\.client|requests|httpx|aiohttp|socket|subprocess)\b/m;
+    const match = pySource.match(forbiddenPyImport);
+    if (match) {
+      fail(pyPath, `Python AST analyzer must remain offline and subprocess-free (disallowed import: ${match[0].trim()})`);
+    }
+    if (!pySource.includes('def analyze_repository(')) {
+      fail(pyPath, 'expected analyze_repository() entrypoint');
+    }
+  }
+  if (reqSource) {
+    for (const pkg of ['tree-sitter', 'tree-sitter-language-pack', 'sqlglot', 'networkx']) {
+      if (!new RegExp(`^${pkg}\\b`, 'm').test(reqSource)) {
+        fail(reqPath, `missing required dependency: ${pkg}`);
+      }
+    }
+  }
+}
+
 const fixtureLinks = new Map();
 const files = [resolve(root, 'README.md'), ...markdownFiles(skillDir), ...markdownFiles(resolve(root, 'evals'))];
 checkMetadata();
 checkHtmlTemplate();
 await checkPreScanner();
+checkAstAnalyzer();
 read(scenarios);
 
 for (const file of files) {
