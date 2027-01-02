@@ -206,27 +206,32 @@ BEGIN
   UPDATE public.orders SET id = p_id;
 END;
 $$;
+REVOKE ALL ON FUNCTION public.close_order(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.close_order(uuid) TO service_role;
 """,
                     "supabase/migrations/002_fix.sql": """
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.orders FROM PUBLIC;
 
+-- CREATE OR REPLACE FUNCTION must preserve prior GRANT EXECUTE TO service_role
 CREATE OR REPLACE FUNCTION public.close_order(p_id uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
   UPDATE public.orders SET id = p_id;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.close_order(uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.close_order(uuid) TO service_role;
 
 CREATE TEMPORARY TABLE orders_backfill_scratch ON COMMIT DROP AS SELECT id FROM public.orders;
 """,
                     "supabase/migrations/003_policies.sql": """
 CREATE POLICY orders_update_all ON public.orders
+AS RESTRICTIVE
 FOR UPDATE TO authenticated
-USING (true)
+USING (coalesce(auth.jwt() ->> 'is_anonymous', 'false') <> 'true')
 WITH CHECK (auth.uid() = id);
+
+ALTER POLICY orders_update_all ON public.orders
+USING (coalesce(auth.jwt() ->> 'is_anonymous', 'false') <> 'true' AND app_private.current_user_email_confirmed());
 """,
                 },
             )
@@ -242,9 +247,14 @@ WITH CHECK (auth.uid() = id);
 
             pols = by_tbl["public.orders"]["policies"]
             self.assertEqual(len(pols), 1)
+            self.assertTrue(pols[0]["restrictive"])
             self.assertEqual(pols[0]["command"], "UPDATE")
-            self.assertEqual(pols[0]["using"], "true")
+            self.assertIn("app_private.current_user_email_confirmed()", pols[0]["using"])
             self.assertEqual(pols[0]["with_check"], "auth.uid() = id")
+
+            md = ast_analyzer.format_markdown(report)
+            self.assertIn("RESTRICTIVE UPDATE", md)
+            self.assertIn("<> 'true' AND app_private.current_user_email_confirmed()", md)
 
             fn = next(f for f in sql["functions"] if f["key"] == "public.close_order")
             self.assertTrue(fn["securityDefiner"])
@@ -253,18 +263,16 @@ WITH CHECK (auth.uid() = id);
             self.assertTrue(fn["isMutating"])
             self.assertIn("service_role", fn["grantedRoles"])
 
-    def test_6_zero_suppression_guarantee(self) -> None:
+    def test_6_zero_suppression_and_no_silent_60_cutoff(self) -> None:
         """
-        Option A must NEVER suppress or hide symbols, calls, or gateway config based on names like
-        `notes.delete`, `fetch(input, init)`, `verify_jwt = true`, or `process.env.API_URL`.
+        Option A must NEVER suppress symbols/calls based on names (`notes.delete`, `verify_jwt = true`,
+        `process.env`) and must NOT silently cut off entrypoints at 60 rows.
         """
         with tempfile.TemporaryDirectory() as tmp:
-            write_fixture_files(
-                tmp,
-                {
-                    "package.json": '{"name":"fixture-zero-suppression"}',
-                    "supabase/config.toml": "[functions.solo-game]\nverify_jwt = true\n",
-                    "supabase/functions/solo-game/index.ts": """
+            fixtures: dict[str, str] = {
+                "package.json": '{"name":"fixture-zero-suppression"}',
+                "supabase/config.toml": "[functions.solo-game]\nverify_jwt = true\n",
+                "supabase/functions/solo-game/index.ts": """
 function removeNote(notes: any, id: string) {
   return notes.delete(id);
 }
@@ -274,8 +282,10 @@ Deno.serve(async (req: Request) => {
   return new Response("ok");
 });
 """,
-                },
-            )
+            }
+            for i in range(70):
+                fixtures[f"src/app/api/r{i:02d}/route.ts"] = f"export async function POST() {{ return Response.json({{ n: {i} }}); }}\n"
+            write_fixture_files(tmp, fixtures)
             report = ast_analyzer.analyze_repository(tmp)
             # Zero heuristic hotspot list in Option A
             self.assertNotIn("hotspots", report)
@@ -292,6 +302,8 @@ Deno.serve(async (req: Request) => {
             self.assertIn("Pure Structural AST, Call-Graph & SQL X-Ray Map", md)
             self.assertIn("notes.delete", md)
             self.assertIn("solo-game: verify_jwt=true", md)
+            # Entrypoint #69 must NOT be silently dropped at row 60!
+            self.assertIn("src/app/api/r69/route.ts", md)
 
 
 if __name__ == "__main__":

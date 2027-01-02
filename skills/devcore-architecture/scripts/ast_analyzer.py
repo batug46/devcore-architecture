@@ -1076,11 +1076,38 @@ def replay_sql_migrations(sql_files: list[tuple[str, str]]) -> dict[str, Any]:
                 tinfo["policies"][pol_name] = {
                     "name": pol_name,
                     "loc": f"{rel}:{start_line}",
+                    "restrictive": bool(re.search(r"\bAS\s+RESTRICTIVE\b", rest, re.IGNORECASE)),
                     "command": cmd_m.group(1).upper() if cmd_m else "ALL",
                     "roles": [r.strip().lower() for r in to_m.group(1).split(",")] if to_m else ["public"],
                     "using": re.sub(r"\s+", " ", using_m.group(1)).strip() if using_m else "",
                     "with_check": re.sub(r"\s+", " ", check_m.group(1)).strip() if check_m else "",
                 }
+                continue
+
+            # ALTER POLICY
+            m = re.match(
+                r"""^ALTER\s+POLICY\s+["']?([^"'\s]+|[^"']+)["']?\s+ON\s+(?:["`]?([A-Za-z_][\w$]*)["`]?\.)?["`]?([A-Za-z_][\w$]*)["`]?([\s\S]*)$""",
+                stmt,
+                re.IGNORECASE,
+            )
+            if m:
+                pol_name = normalize_sql_ident(m.group(1))
+                schema_name = normalize_sql_ident(m.group(2)) if m.group(2) else "public"
+                tbl_name = normalize_sql_ident(m.group(3))
+                rest = m.group(4)
+                tinfo = tables.get(f"{schema_name}.{tbl_name}")
+                if tinfo and pol_name in tinfo["policies"]:
+                    pinfo = tinfo["policies"][pol_name]
+                    to_m = re.search(r"\bTO\s+([A-Za-z0-9_,\s]+?)(?=\bUSING\b|\bWITH\s+CHECK\b|$)", rest, re.IGNORECASE)
+                    using_m = re.search(r"\bUSING\s*\(([\s\S]*?)\)(?=\s*WITH\s+CHECK|\s*$)", rest, re.IGNORECASE)
+                    check_m = re.search(r"\bWITH\s+CHECK\s*\(([\s\S]*)\)\s*$", rest, re.IGNORECASE)
+                    if to_m:
+                        pinfo["roles"] = [r.strip().lower() for r in to_m.group(1).split(",")]
+                    if using_m:
+                        pinfo["using"] = re.sub(r"\s+", " ", using_m.group(1)).strip()
+                    if check_m:
+                        pinfo["with_check"] = re.sub(r"\s+", " ", check_m.group(1)).strip()
+                    pinfo["loc"] = f"{rel}:{start_line}"
                 continue
 
             # DROP POLICY
@@ -1109,7 +1136,9 @@ def replay_sql_migrations(sql_files: list[tuple[str, str]]) -> dict[str, Any]:
                 fn_name = normalize_sql_ident(m.group(2))
                 rest = m.group(4)
                 fn_key = f"{schema_name}.{fn_name}"
-                prev_revoked = functions.get(fn_key, {}).get("revoked_public", False)
+                prev_fn = functions.get(fn_key, {})
+                prev_revoked = prev_fn.get("revoked_public", False)
+                prev_granted = list(prev_fn.get("granted_roles", []))
                 functions[fn_key] = {
                     "schema": schema_name,
                     "name": fn_name,
@@ -1118,7 +1147,7 @@ def replay_sql_migrations(sql_files: list[tuple[str, str]]) -> dict[str, Any]:
                     "has_search_path": bool(re.search(r"\bSET\s+search_path\b", rest, re.IGNORECASE)),
                     "is_mutating": bool(re.search(r"\b(?:INSERT\s+INTO|UPDATE\s+\w+|DELETE\s+FROM)\b", rest, re.IGNORECASE)),
                     "revoked_public": prev_revoked,
-                    "granted_roles": [],
+                    "granted_roles": prev_granted,
                 }
                 continue
 
@@ -1134,17 +1163,21 @@ def replay_sql_migrations(sql_files: list[tuple[str, str]]) -> dict[str, Any]:
                 functions.pop(f"{schema_name}.{fn_name}", None)
                 continue
 
-            # REVOKE ... ON FUNCTION ... FROM public/anon
+            # REVOKE ... ON FUNCTION ... FROM <roles>
             if re.match(r"^REVOKE\b.*\bON\s+FUNCTION\b", upper, re.DOTALL):
                 from_part = re.split(r"\bFROM\b", stmt, flags=re.IGNORECASE)[-1].lower()
-                if "public" in from_part or "anon" in from_part:
-                    on_part = re.split(r"\bFROM\b", re.split(r"\bON\s+FUNCTION\b", stmt, flags=re.IGNORECASE)[1], flags=re.IGNORECASE)[0]
-                    for fm in re.finditer(r"""(?:["`]?([A-Za-z_][\w$]*)["`]?\.)?["`]?([A-Za-z_][\w$]*)["`]?\s*\(""", on_part):
-                        s_name = normalize_sql_ident(fm.group(1)) if fm.group(1) else "public"
-                        f_name = normalize_sql_ident(fm.group(2))
-                        fn_key = f"{s_name}.{f_name}"
-                        if fn_key in functions:
+                revoked_roles = {r.strip().rstrip(";") for r in from_part.split(",") if r.strip()}
+                on_part = re.split(r"\bFROM\b", re.split(r"\bON\s+FUNCTION\b", stmt, flags=re.IGNORECASE)[1], flags=re.IGNORECASE)[0]
+                for fm in re.finditer(r"""(?:["`]?([A-Za-z_][\w$]*)["`]?\.)?["`]?([A-Za-z_][\w$]*)["`]?\s*\(""", on_part):
+                    s_name = normalize_sql_ident(fm.group(1)) if fm.group(1) else "public"
+                    f_name = normalize_sql_ident(fm.group(2))
+                    fn_key = f"{s_name}.{f_name}"
+                    if fn_key in functions:
+                        if "public" in revoked_roles or "anon" in revoked_roles:
                             functions[fn_key]["revoked_public"] = True
+                        functions[fn_key]["granted_roles"] = [
+                            r for r in functions[fn_key]["granted_roles"] if r not in revoked_roles
+                        ]
                 continue
 
             # GRANT EXECUTE ON FUNCTION ... TO <roles>
@@ -1261,7 +1294,7 @@ def resolve_js_import(
     return None
 
 
-def analyze_repository(target_dir: str, max_chains: int = 50) -> dict[str, Any]:
+def analyze_repository(target_dir: str, max_chains: int = 120) -> dict[str, Any]:
     started = time.perf_counter()
     root = Path(target_dir).resolve()
     if not root.exists():
@@ -1606,7 +1639,7 @@ def analyze_repository(target_dir: str, max_chains: int = 50) -> dict[str, Any]:
                             sym.external_calls.append(callee_raw)
 
     # Pass 4: Pure Multi-Hop Execution Chains from Every Entrypoint (Zero Filtering / Zero Suppression)
-    traced_chains: list[dict[str, Any]] = []
+    chains_by_ep: list[list[dict[str, Any]]] = []
     entrypoint_directory: list[dict[str, Any]] = []
 
     for sym in sorted(all_symbols.values(), key=lambda s: (s.rel, s.start_line)):
@@ -1639,18 +1672,28 @@ def analyze_repository(target_dir: str, max_chains: int = 50) -> dict[str, Any]:
                     visited_global.add(nxt_id)
                     queue.append(path + [nxt_id])
 
+        ep_chains: list[dict[str, Any]] = []
         for chain in leaves[:4]:
             chain_str = " -> ".join(
                 f"{all_symbols[sid].qualname} ({all_symbols[sid].rel}:{all_symbols[sid].start_line}-{all_symbols[sid].end_line})"
                 for sid in chain
             )
             leaf_ext = all_symbols[chain[-1]].external_calls[:6]
-            traced_chains.append({
+            ep_chains.append({
                 "entrypoint": f"{sym.entrypoint_kind} ({sym.rel}:{sym.start_line}-{sym.end_line})",
                 "hops": len(chain),
                 "chain": chain_str,
                 "leafExternalCalls": leaf_ext,
             })
+        if ep_chains:
+            chains_by_ep.append(ep_chains)
+
+    # Interleave chains round-robin across entrypoints so early files never crowd out later routes
+    traced_chains: list[dict[str, Any]] = []
+    for slot in range(4):
+        for ep_list in chains_by_ep:
+            if slot < len(ep_list):
+                traced_chains.append(ep_list[slot])
 
     # Include top-level call-registered entrypoints (e.g. Deno.serve, app.post, Route::post) not already listed as symbols
     sym_ep_locs = {(e["rel"], e["startLine"]) for e in entrypoint_directory}
@@ -1808,11 +1851,14 @@ def format_markdown(report: dict[str, Any]) -> str:
         lines.append(f"## Complete Entrypoint Directory ({len(report['entrypoints'])})")
         lines.append("| Entrypoint | Location (`file:start-end`) | Decorators / Directives | External / SDK Calls |")
         lines.append("|---|---|---|---|")
-        for ep in report["entrypoints"][:60]:
+        ep_limit = 300
+        for ep in report["entrypoints"][:ep_limit]:
             loc = f"`{ep['rel']}:{ep['startLine']}-{ep['endLine']}`"
             decs = ", ".join(f"`{d}`" for d in ep["decorators"][:3]) if ep["decorators"] else "-"
             exts = ", ".join(f"`{c}`" for c in ep["externalCalls"][:6]) if ep["externalCalls"] else "-"
             lines.append(f"| `{ep['kind']}` | {loc} | {decs} | {exts} |")
+        if len(report["entrypoints"]) > ep_limit:
+            lines.append(f"| *(+{len(report['entrypoints']) - ep_limit} more)* | `use --json for full list` | - | - |")
 
     if report["callChains"]:
         lines.append("")
@@ -1835,16 +1881,18 @@ def format_markdown(report: dict[str, Any]) -> str:
             lines.append("")
             lines.append("| Live Table | Location | RLS | PUBLIC Revoked | Active Policies (`CMD [roles] USING / WITH CHECK`) |")
             lines.append("|---|---|---|---|---|")
+            def _clip(expr: str, limit: int = 240) -> str:
+                return expr if len(expr) <= limit else expr[:limit] + "..."
             for tbl in sql["tables"]:
                 rls = "ENABLED" if tbl["rlsEnabled"] else "DISABLED"
                 rev = "YES" if tbl["revokedPublic"] else "NO"
                 if tbl["policies"]:
                     pols = "; ".join(
-                        f"`{p['name']}` ({p['command']} [{','.join(p['roles'])}]"
-                        + (f" USING({p['using'][:60]})" if p["using"] else "")
-                        + (f" CHECK({p['with_check'][:60]})" if p["with_check"] else "")
+                        f"`{p['name']}` ({'RESTRICTIVE ' if p.get('restrictive') else ''}{p['command']} [{','.join(p['roles'])}]"
+                        + (f" USING({_clip(p['using'])})" if p["using"] else "")
+                        + (f" CHECK({_clip(p['with_check'])})" if p["with_check"] else "")
                         + ")"
-                        for p in tbl["policies"][:4]
+                        for p in tbl["policies"]
                     )
                 else:
                     pols = "0 policies"
@@ -1856,13 +1904,16 @@ def format_markdown(report: dict[str, Any]) -> str:
             lines.append(f"### Live SQL Functions (`SECURITY DEFINER` or Mutating: {len(key_fns)} / {sql['totalFunctions']})")
             lines.append("| Function | Location | SECURITY DEFINER | `SET search_path` | PUBLIC Revoked | Mutates Data | Granted Roles |")
             lines.append("|---|---|---|---|---|---|---|")
-            for fn in key_fns[:60]:
+            fn_limit = 300
+            for fn in key_fns[:fn_limit]:
                 roles = ", ".join(fn["grantedRoles"]) if fn["grantedRoles"] else "-"
                 lines.append(
                     f"| `{fn['key']}` | `{fn['loc']}` | {'YES' if fn['securityDefiner'] else 'NO'} | "
                     f"{'YES' if fn['hasSearchPath'] else 'NO'} | {'YES' if fn['revokedPublic'] else 'NO'} | "
                     f"{'YES' if fn['isMutating'] else 'NO'} | {roles} |"
                 )
+            if len(key_fns) > fn_limit:
+                lines.append(f"| *(+{len(key_fns) - fn_limit} more)* | `use --json for full list` | - | - | - | - | - |")
 
     if report["deadPathCandidates"]:
         lines.append("")
@@ -1885,7 +1936,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="DevCore Pure Multi-Language AST, Call-Graph & Chronological SQL X-Ray")
     ap.add_argument("target_dir", nargs="?", default=".", help="Repository root directory to analyze (read-only)")
     ap.add_argument("--json", action="store_true", help="Emit JSON instead of Markdown")
-    ap.add_argument("--max-chains", type=int, default=50, help="Maximum call-graph chains to print")
+    ap.add_argument("--max-chains", type=int, default=120, help="Maximum call-graph chains to print")
     ap.add_argument("--max-hotspots", type=int, default=80, help=argparse.SUPPRESS)
     args = ap.parse_args()
 
