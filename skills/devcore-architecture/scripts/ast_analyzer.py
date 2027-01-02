@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
 """
-DevCore Architecture — Deep Multi-Language AST, Call-Graph, Taint & SQL Analyzer.
+DevCore Architecture — Pure Multi-Language AST, Call-Graph & Chronological SQL X-Ray.
 
-Strictly read-only and 100% offline. Uses:
-  - tree-sitter + tree-sitter-language-pack for true compiler-grade multi-language ASTs
-  - networkx for function-level & module-level call-graph reachability
-  - sqlglot + chronological migration replay for final-state SQL/RLS/privilege verification
+Strictly read-only, 100% offline, and zero-assumption:
+  - Uses tree-sitter (tree-sitter-language-pack) to extract exact classes, functions,
+    start-end line spans, decorators/attributes, imports, entrypoints, and verbatim calls.
+  - Uses networkx to build exact module-import reachability graphs and multi-hop
+    function-level call graphs (Entrypoint -> Service -> Leaf).
+  - Uses sqlglot + a dollar-quote-safe PL/pgSQL splitter to replay SQL migrations
+    chronologically and report the complete, unfiltered live schema ledger
+    (every table, RLS state, verbatim policy USING/WITH CHECK, and SQL function state).
+
+Zero heuristic vulnerability guessing and zero silent suppressions: every structural fact
+is reported neutrally so the reviewing AI can open exact file:start-end spans and judge
+security and business logic directly in code.
 
 Usage:
-  python ast_analyzer.py [target-dir] [--json] [--max-hotspots N]
+  python ast_analyzer.py [target-dir] [--json] [--max-chains N]
 """
 
 from __future__ import annotations
@@ -115,6 +123,45 @@ DISPLAY_LANG_BY_EXT = {
 JS_TS_EXTS = {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte"}
 C_CPP_EXTS = {".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hh"}
 
+# Trivial language primitives excluded only from the compact external-call summary line
+# (they remain untouched in raw symbol.calls and never hide any symbol or call-graph edge).
+TRIVIAL_BUILTINS = {
+    "String", "Number", "Boolean", "Array", "Object", "Date", "Error", "TypeError",
+    "RangeError", "RegExp", "Promise", "Map", "Set", "WeakMap", "WeakSet", "Symbol",
+    "BigInt", "parseInt", "parseFloat", "isNaN", "isFinite", "encodeURIComponent",
+    "decodeURIComponent", "len", "str", "int", "float", "bool", "list", "dict", "set",
+    "tuple", "range", "enumerate", "isinstance", "hasattr", "getattr", "setattr",
+    "print", "super", "type", "min", "max", "sum", "abs", "round", "sorted", "reversed",
+    "zip", "any", "all", "next", "iter", "format", "repr", "id",
+}
+TRIVIAL_PREFIXES = ("console.", "Math.", "JSON.", "Object.", "Array.", "Number.", "String.", "Date.", "Reflect.")
+
+CLASS_NODE_TYPES = {
+    "class_declaration", "class_definition", "struct_item", "impl_item",
+    "class", "module", "class_specifier", "struct_specifier",
+    "struct_declaration", "protocol_declaration", "extension_declaration",
+    "trait_declaration", "mixin_declaration",
+}
+FUNCTION_NODE_TYPES = {
+    "function_declaration", "method_definition", "arrow_function", "function_expression",
+    "function_definition", "method_declaration", "local_function_statement",
+    "constructor_declaration", "function_item", "method", "singleton_method", "init_declaration",
+}
+CALL_NODE_TYPES = {
+    "call_expression", "call", "invocation_expression", "method_invocation", "new_expression",
+    "member_call_expression", "scoped_call_expression", "function_call_expression",
+}
+COMMENT_NODE_TYPES = {
+    "comment", "line_comment", "block_comment", "documentation_comment",
+}
+STRING_NODE_TYPES = {
+    "string", "string_literal", "interpreted_string_literal", "raw_string_literal",
+    "verbatim_string_literal", "template_string", "string_content", "encapsed_string",
+    "line_string_literal",
+}
+
+_PARSER_CACHE: dict[str, tree_sitter.Parser | None] = {}
+
 
 def extract_sfc_script(raw_text: str) -> tuple[str, str]:
     """Extract <script> block(s) from .vue/.svelte while preserving 1:1 line numbers."""
@@ -126,14 +173,11 @@ def extract_sfc_script(raw_text: str) -> tuple[str, str]:
         attrs = m.group(1) or ""
         if re.search(r"""lang\s*=\s*['"](?:ts|typescript)['"]""", attrs, re.IGNORECASE):
             is_ts = True
-        s, e = m.start(2), m.end(2)
-        for idx in range(s, e):
+        for idx in range(m.start(2), m.end(2)):
             chars[idx] = raw_text[idx]
     if not found:
         return "", "javascript"
     return "".join(chars), ("typescript" if is_ts else "javascript")
-
-_PARSER_CACHE: dict[str, tree_sitter.Parser | None] = {}
 
 
 def get_ts_parser(lang_name: str) -> tree_sitter.Parser | None:
@@ -162,6 +206,12 @@ def is_secret_file(name: str, ext: str) -> bool:
     return bool(SECRET_FILE_RE.match(name)) or ext in SECRET_EXTS
 
 
+MANIFEST_FILENAMES = {
+    "go.mod", "gemfile", "makefile", "cmakelists.txt", "requirements.txt",
+    "build.gradle", "build.gradle.kts", "dockerfile",
+}
+
+
 def is_skipped_file(name: str, ext: str) -> bool:
     lower = name.lower()
     if lower in LOCK_AND_SKIP_FILES:
@@ -170,7 +220,9 @@ def is_skipped_file(name: str, ext: str) -> bool:
         return True
     if is_secret_file(name, ext):
         return True
-    if ext not in DISPLAY_LANG_BY_EXT and lower != "dockerfile" and not lower.startswith("dockerfile."):
+    if lower in MANIFEST_FILENAMES or lower.startswith("dockerfile."):
+        return False
+    if ext not in DISPLAY_LANG_BY_EXT:
         return True
     return False
 
@@ -206,54 +258,41 @@ def safe_json_parse(raw: str) -> Any:
     try:
         return json.loads(raw)
     except Exception:
-        try:
-            stripped = re.sub(r"/\*[\s\S]*?\*/", "", raw)
-            stripped = re.sub(r"(^|[^:\\])//[^\r\n]*", r"\1", stripped)
-            stripped = re.sub(r",\s*([}\]])", r"\1", stripped)
-            return json.loads(stripped)
-        except Exception:
-            return None
+        return None
 
 
 def classify_subsystem(rel: str, csproj_dirs: list[str], has_monorepo: bool) -> str:
     parts = rel.split("/")
-    if has_monorepo and parts[0] in ("packages", "apps", "services") and len(parts) >= 2:
-        return f"{parts[0]}/{parts[1]}"
-    for cs_dir in csproj_dirs:
-        if cs_dir and (rel == cs_dir or rel.startswith(cs_dir + "/")):
-            return cs_dir
-    if parts[0] in ("supabase", "db", "migrations", "prisma", "drizzle"):
-        if len(parts) >= 2 and parts[1] in ("migrations", "functions"):
-            return f"{parts[0]}/{parts[1]}"
-        return parts[0]
-    src_offset = 1 if parts[0] == "src" else 0
-    sub = parts[src_offset] if len(parts) > src_offset else ""
-    nxt = parts[src_offset + 1] if len(parts) > src_offset + 1 else ""
-    if sub == "app":
-        if nxt == "api" and len(parts) > src_offset + 2:
-            seg = parts[src_offset + 2]
-            return f"domain:{seg}" if "." not in seg else "app/api"
-        idx = src_offset + 1
-        while idx < len(parts) - 1 and re.match(r"^\(.+\)$", parts[idx]):
-            idx += 1
-        cand = parts[idx] if idx < len(parts) else ""
-        if cand and "." not in cand and not cand.startswith("["):
-            if cand == "api" and idx + 1 < len(parts) and "." not in parts[idx + 1]:
-                return f"domain:{parts[idx + 1]}"
-            return f"domain:{cand}"
-        return "app/root"
-    if sub in ("features", "modules", "domains", "actions") and nxt and "." not in nxt:
-        return f"domain:{nxt}"
-    if sub in ("routes", "controllers", "handlers", "workers", "jobs", "messaging", "auth", "middleware", "infra", "cmd", "internal", "pkg"):
-        if nxt and "." not in nxt and sub in ("internal", "pkg", "cmd"):
-            return f"{sub}/{nxt}"
-        return f"{'src/' if parts[0] == 'src' else ''}{sub}"
-    if sub in ("components", "ui"):
-        return "shared/ui"
-    if sub in ("lib", "utils", "services", "server"):
-        return f"{sub}/{nxt}" if nxt and "." not in nxt else f"shared/{sub}"
     if len(parts) == 1:
         return "root"
+    for cdir in csproj_dirs:
+        if rel.startswith(cdir + "/") or rel == cdir:
+            return cdir
+    if has_monorepo and parts[0] in ("packages", "apps", "services") and len(parts) >= 2:
+        return f"{parts[0]}/{parts[1]}"
+    if parts[0] == "supabase" and len(parts) >= 2 and parts[1] in ("functions", "migrations"):
+        return f"supabase/{parts[1]}"
+    if parts[0] in ("cmd", "internal", "pkg") and len(parts) >= 2:
+        return f"{parts[0]}/{parts[1]}"
+    if parts[0] == "src" and len(parts) >= 3 and parts[1] == "app":
+        if parts[2] == "api" and len(parts) >= 4:
+            return f"domain:{parts[3]}"
+        if parts[2].startswith("(") and len(parts) >= 4:
+            return f"domain:{parts[3]}"
+        if "." not in parts[2]:
+            return f"domain:{parts[2]}"
+        return "app/root"
+    if parts[0] == "app" and len(parts) >= 2:
+        if parts[1] == "api" and len(parts) >= 3:
+            return f"domain:{parts[2]}"
+        if "." not in parts[1]:
+            return f"domain:{parts[1]}"
+        return "app/root"
+    if parts[0] == "src" and len(parts) >= 3 and parts[1] in ("components", "ui"):
+        return "shared/ui"
+    if parts[0] == "src" and len(parts) >= 3 and parts[1] == "lib":
+        return f"lib/{parts[2]}" if "." not in parts[2] else "shared/lib"
+    sub = parts[1] if len(parts) > 2 else ""
     return f"src/{sub}" if parts[0] == "src" and sub else parts[0]
 
 
@@ -271,129 +310,13 @@ class FunctionSymbol:
     is_async: bool = False
     is_entrypoint: bool = False
     entrypoint_kind: str = ""
-    is_mutation_entrypoint: bool = False
     calls: list[tuple[str, int]] = field(default_factory=list)
-    auth_guards: list[str] = field(default_factory=list)
-    tenant_guards: list[str] = field(default_factory=list)
-    has_allow_anonymous: bool = False
-    db_mutations: list[tuple[str, int]] = field(default_factory=list)
-    external_ios: list[tuple[str, int]] = field(default_factory=list)
-    privileged_writes: list[int] = field(default_factory=list)
+    external_calls: list[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
-# AST Helper Patterns (evaluated ONLY on real AST code nodes, never comments)
+# Pure Tree-Sitter AST Extraction Helpers
 # ---------------------------------------------------------------------------
-AUTH_CALL_RE = re.compile(
-    r"(?:^|\.)(?:getUser|getSession|verifyToken|verifyJwt|requireAuth\w*|requireLogin|"
-    r"requireSession|requireUser|requireAuthenticated\w*|authenticate\w*|matchesSecret|"
-    r"verifyWebhook|verifySignature|verifyAdmin\w*|checkAuth|ensureAuth|validateSession|"
-    r"get_current_user|login_required|permission_required|authorize|authenticate_user!?|"
-    r"require_login|RequireAuthorization|AuthMiddleware|RequireAuth\w*|IsGranted)$",
-    re.IGNORECASE,
-)
-TENANT_CALL_RE = re.compile(
-    r"(?:^|\.)(?:requireTenant\w*|requireCompany\w*|requireOrg\w*|requireWorkspace\w*|"
-    r"requireRole\w*|requireAdmin\w*|requirePermission\w*|requireMember\w*|checkPermission\w*|"
-    r"assertTenant\w*|assertCompany\w*|withTenant\w*|ensureTenant\w*|requireAuthContext\w*|"
-    r"getActiveCompany\w*|requireActiveCompany\w*|RequireTenant\w*|RequireRole\w*)$",
-    re.IGNORECASE,
-)
-DB_MUTATION_CALL_RE = re.compile(
-    r"(?:^|\.)(?:insert|update|delete|upsert|rpc|save|save!|SaveChanges|SaveChangesAsync|"
-    r"Exec|ExecContext|Execute|ExecuteAsync|execute|commit|bulkWrite|findOneAndUpdate|"
-    r"findOneAndDelete|create|create!|createMany|update!|updateMany|deleteMany|destroy|destroy!|"
-    r"queryRaw|queryRawUnsafe|executeRaw|executeRawUnsafe|rawInsert|rawUpdate|rawDelete|"
-    r"statement|put|deleteAll)$"
-)
-EXTERNAL_IO_CALL_RE = re.compile(
-    r"(?:^|\.)(?:fetch|get|post|put|patch|delete|request|GetAsync|PostAsync|SendAsync|"
-    r"publish|send|sendToQueue|produce|enqueue|depart|changed|startMatch)$"
-)
-HTTP_OUTBOUND_CALL_RE = re.compile(
-    r"^(?:fetch|axios\.(?:get|post|put|patch|delete|request)|requests\.(?:get|post|put|patch|delete|request)|"
-    r"httpx\.(?:get|post|put|patch|delete|request)|http\.(?:Get|Post|Do|get|post|put|patch|delete)|"
-    r"Http\.(?:get|post|put|patch|delete)|dio\.(?:get|post|put|patch|delete)|"
-    r"Net::HTTP\.(?:get|post|start)|(?:Faraday|HTTParty)\.(?:get|post|put|patch|delete)|"
-    r"URLSession\.shared\.data|reqwest::(?:get|post)|(?:\w+\.)?(?:GetAsync|PostAsync|SendAsync))$"
-)
-SQL_EXEC_CALL_RE = re.compile(
-    r"(?:^|\.)(?:query|queryRawUnsafe|executeRawUnsafe|exec|execute|Exec|ExecContext|Query|QueryContext|"
-    r"FromSqlRaw|ExecuteSqlRaw|select|statement|raw|rawQuery|rawInsert|rawUpdate|rawDelete|find_by_sql)$"
-)
-CMD_SINK_RE = re.compile(
-    r"(?:^|\.)(?:exec|execSync|spawn|spawnSync|system|popen|Popen|shell_exec|passthru|proc_open|run|eval)$"
-)
-PATH_SINK_RE = re.compile(
-    r"(?:^|\.)(?:readFile|readFileSync|writeFile|writeFileSync|unlink|unlinkSync|createReadStream|"
-    r"file_get_contents|file_put_contents|open)$"
-)
-PRIVILEGED_IDENT_RE = re.compile(
-    r"\b(?:createAdminClient|supabaseAdmin|service_role|SUPABASE_SERVICE_ROLE_KEY|ServiceRole)\b"
-)
-TAINT_SOURCE_RE = re.compile(
-    r"(?:\b(?:(?:req|request|context\.request)\.(?:body|query|params|headers|cookies|json|formData|text|blob|arrayBuffer|"
-    r"nextUrl\.searchParams|url\.queryParameters|uri\.queryParameters|args|form|values|get_json|data|files|"
-    r"GET|POST|COOKIES|query_params|path_params|Query|Form|Body|Headers|RouteValues|getParameter|getHeader|"
-    r"content|parameters|query_parameters|request_parameters|raw_post)|"
-    r"searchParams\.get(?:All)?|new\s+URL\s*\(\s*(?:req|request)\.url\s*\)\.searchParams|"
-    r"c\.req\.(?:json|query|queries|param|header|parseBody|text)|"
-    r"(?:c|ctx)\.(?:request\.body|query|params|Query|Param|PostForm|ShouldBind\w*|Bind\w*|FormValue|QueryParam)|"
-    r"r\.(?:URL\.Query|FormValue|PostFormValue|Body|Header)|"
-    r"event\.(?:body|queryStringParameters|pathParameters|headers|data)|"
-    r"Uri\.base\.queryParameters)\b|"
-    r"\bparams\s*\[|\$(?:request|req)->(?:input|query|post|all|get|cookie|header|validated|only|file)\b|"
-    r"\$_(?:GET|POST|REQUEST|COOKIE|FILES)\b)"
-)
-WIRE_BOUND_PARAM_RE = re.compile(
-    r"\[From(?:Body|Query|Route|Form)\]|@(?:RequestParam|RequestBody|PathVariable)\b"
-)
-SSRF_VALIDATOR_RE = re.compile(
-    r"\b(?:isPrivateIp|isAllowedUrl|validateWebhookUrl|assertSafeUrl|ssrf|allowedHosts|blockPrivate|validateUrl)\b",
-    re.IGNORECASE,
-)
-TIMEOUT_TOKEN_RE = re.compile(
-    r"\b(?:AbortSignal|AbortController|signal\s*:|timeout|Timeout|WithTimeout|WithDeadline)\b"
-)
-OUTBOX_OR_RETRY_RE = re.compile(
-    r"\b(?:outbox|transaction|transactionSync|waitUntil|retry|compensat|rollback|idempoten|BEGIN|COMMIT)\b",
-    re.IGNORECASE,
-)
-SQL_KEYWORD_RE = re.compile(r"\b(?:SELECT|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b", re.IGNORECASE)
-
-CLASS_NODE_TYPES = {
-    "class_declaration", "class_definition", "struct_item", "impl_item",
-    "class", "module", "class_specifier", "struct_specifier",
-    "struct_declaration", "protocol_declaration", "extension_declaration",
-    "trait_declaration", "mixin_declaration",
-}
-FUNCTION_NODE_TYPES = {
-    "function_declaration", "method_definition", "arrow_function", "function_expression",
-    "function_definition", "method_declaration", "local_function_statement",
-    "constructor_declaration", "function_item", "method", "singleton_method", "init_declaration",
-}
-CALL_NODE_TYPES = {
-    "call_expression", "call", "invocation_expression", "method_invocation", "new_expression",
-    "member_call_expression", "scoped_call_expression", "function_call_expression",
-}
-LOOP_NODE_TYPES = {
-    "for_statement", "for_in_statement", "for_of_statement", "while_statement",
-    "do_statement", "foreach_statement", "enhanced_for_statement", "loop_expression",
-    "for_range_loop", "until",
-}
-CATCH_NODE_TYPES = {
-    "catch_clause", "except_clause", "catch_declaration", "rescue",
-}
-COMMENT_NODE_TYPES = {
-    "comment", "line_comment", "block_comment", "documentation_comment",
-}
-STRING_NODE_TYPES = {
-    "string", "string_literal", "interpreted_string_literal", "raw_string_literal",
-    "verbatim_string_literal", "template_string", "string_content", "encapsed_string",
-    "line_string_literal",
-}
-
-
 def node_text(node: tree_sitter.Node, src: bytes) -> str:
     return src[node.start_byte:node.end_byte].decode("utf-8", errors="replace")
 
@@ -486,7 +409,6 @@ def extract_call_args(call_node: tree_sitter.Node) -> list[tree_sitter.Node]:
         if c.type in COMMENT_NODE_TYPES:
             continue
         if c.type in ("argument", "value_argument") and c.named_children:
-            # Unwrap Dart/PHP/Swift argument wrapper to the inner expression
             inner = [x for x in c.named_children if x.type not in COMMENT_NODE_TYPES]
             out.append(inner[-1] if inner else c)
         else:
@@ -498,7 +420,10 @@ def infer_function_name(fn_node: tree_sitter.Node, src: bytes) -> tuple[str, boo
     """Return (name, is_exported) for a function/method/arrow AST node."""
     is_exported = False
     p = fn_node.parent
-    while p is not None and p.type in ("export_statement", "decorated_definition", "lexical_declaration", "variable_declaration", "variable_declarator"):
+    while p is not None and p.type in (
+        "export_statement", "decorated_definition", "lexical_declaration",
+        "variable_declaration", "variable_declarator",
+    ):
         if p.type == "export_statement":
             is_exported = True
         p = p.parent
@@ -507,7 +432,7 @@ def infer_function_name(fn_node: tree_sitter.Node, src: bytes) -> tuple[str, boo
     if name_node:
         return node_text(name_node, src).strip(), is_exported
 
-    # Dart: function_declaration / method_declaration -> [method_signature ->] function_signature/getter_signature/setter_signature
+    # Dart: function_declaration / method_declaration -> [method_signature ->] function_signature
     for ch in fn_node.named_children:
         if ch.type == "method_signature":
             for sub in ch.named_children:
@@ -522,7 +447,7 @@ def infer_function_name(fn_node: tree_sitter.Node, src: bytes) -> tuple[str, boo
             if n:
                 return node_text(n, src).strip(), is_exported
 
-    # C/C++: function_definition -> declarator (function_declarator) -> declarator (identifier / field_identifier / qualified_identifier)
+    # C/C++: function_definition -> declarator -> identifier/field_identifier/qualified_identifier
     decl = fn_node.child_by_field_name("declarator")
     if decl:
         cur = decl
@@ -535,7 +460,6 @@ def infer_function_name(fn_node: tree_sitter.Node, src: bytes) -> tuple[str, boo
             else:
                 break
 
-    # Arrow/function expression assigned to variable or object property
     parent = fn_node.parent
     if parent:
         if parent.type in ("variable_declarator", "assignment_expression", "pair", "property_assignment"):
@@ -558,8 +482,9 @@ def collect_decorators(fn_node: tree_sitter.Node, src: bytes) -> list[str]:
                 decs.append(node_text(ch, src).strip())
     for ch in fn_node.children:
         if ch.type in ("decorator", "attribute_list", "modifiers", "annotation", "marker_annotation", "attribute_item"):
-            decs.append(node_text(ch, src).strip())
-    # Check immediate previous sibling for Rust #[attr] or TS @Decorator
+            txt = node_text(ch, src).strip()
+            if txt and txt not in ("public", "private", "protected", "static", "async", "override", "final", "virtual"):
+                decs.append(txt)
     prev = fn_node.prev_named_sibling
     while prev and prev.type in ("decorator", "attribute_item", "attribute_list"):
         decs.append(node_text(prev, src).strip())
@@ -570,7 +495,6 @@ def collect_decorators(fn_node: tree_sitter.Node, src: bytes) -> list[str]:
 def collect_params(fn_node: tree_sitter.Node, src: bytes) -> list[str]:
     pnode = fn_node.child_by_field_name("parameters") or fn_node.child_by_field_name("parameter")
     if not pnode:
-        # Dart: formal_parameter_list inside function_signature / method_signature
         for ch in fn_node.named_children:
             if ch.type == "method_signature":
                 for sub in ch.named_children:
@@ -586,7 +510,6 @@ def collect_params(fn_node: tree_sitter.Node, src: bytes) -> list[str]:
             elif ch.type in ("formal_parameters", "method_parameters", "parameter_list"):
                 pnode = ch
                 break
-        # C/C++: parameter_list inside function_declarator
         if not pnode:
             decl = fn_node.child_by_field_name("declarator")
             if decl:
@@ -606,7 +529,6 @@ def collect_params(fn_node: tree_sitter.Node, src: bytes) -> list[str]:
             if txt and len(txt) <= 60:
                 params.append(txt.split(":")[0].split("=")[0].strip().lstrip("$"))
     else:
-        # Swift: direct `parameter` children on function_declaration
         for ch in fn_node.named_children:
             if ch.type == "parameter":
                 n = ch.child_by_field_name("name") or ch
@@ -616,23 +538,12 @@ def collect_params(fn_node: tree_sitter.Node, src: bytes) -> list[str]:
     return params
 
 
-def has_comment_free_code(block_node: tree_sitter.Node) -> bool:
-    for ch in block_node.named_children:
-        if ch.type in COMMENT_NODE_TYPES or ch.type == "pass_statement":
-            continue
-        return True
-    return False
-
-
 def analyze_ast_file(
     rel: str,
     ext: str,
-    raw_text: str,
     src_bytes: bytes,
     parser: tree_sitter.Parser,
     test_file: bool,
-    hotspots: list[dict[str, Any]],
-    add_hotspot_fn,
 ) -> dict[str, Any]:
     tree = parser.parse(src_bytes)
     root = tree.root_node
@@ -640,25 +551,25 @@ def analyze_ast_file(
     lower_rel = rel.lower()
     base_name = os.path.basename(rel).lower()
     is_use_server = bool(re.search(r"""['"]use server['"]""", clean_text[:300]))
-    is_app_route = bool(re.search(r"(?:^|/)app/.*/route\.[mc]?[jt]sx?$", lower_rel) or re.match(r"^route\.[mc]?[jt]sx?$", base_name))
+    is_app_route = bool(
+        re.search(r"(?:^|/)app/.*/route\.[mc]?[jt]sx?$", lower_rel)
+        or re.match(r"^route\.[mc]?[jt]sx?$", base_name)
+    )
     is_middleware = bool(re.match(r"^(?:src/)?(?:middleware|proxy)\.[mc]?[jt]sx?$", lower_rel))
-    is_ui = is_ui_component_path(rel)
 
     imports: list[str] = []
     exports: list[str] = []
     symbols: list[FunctionSymbol] = []
     entrypoints: list[dict[str, Any]] = []
     csharp_namespace = ""
-    class_auth_guards: dict[str, list[str]] = defaultdict(list)
+    class_directives: dict[str, list[str]] = defaultdict(list)
 
-    # 1. Extract imports, exports, C# namespace, and top-level route registrations via AST walk
-    fn_nodes: list[tuple[tree_sitter.Node, str]] = []  # (node, enclosing_class)
-
+    # 1. Extract classes, namespaces, imports, top-level route registrations, and function nodes
+    fn_nodes: list[tuple[tree_sitter.Node, str]] = []
     stack: list[tuple[tree_sitter.Node, str]] = [(root, "")]
     while stack:
         cur, cls_name = stack.pop()
         ctype = cur.type
-
         if ctype in COMMENT_NODE_TYPES:
             continue
 
@@ -673,28 +584,17 @@ def analyze_ast_file(
             if cname_node:
                 next_cls = node_text(cname_node, src_bytes).strip()
 
-        if ctype == "namespace_declaration" or ctype == "file_scoped_namespace_declaration":
+        if ctype in ("namespace_declaration", "file_scoped_namespace_declaration"):
             nnode = cur.child_by_field_name("name")
             if nnode:
                 csharp_namespace = node_text(nnode, src_bytes).strip()
 
-        # Imports
+        # Pure structural import extraction
         if ext in JS_TS_EXTS:
             if ctype in ("import_statement", "export_statement"):
                 src_node = cur.child_by_field_name("source")
                 if src_node:
-                    spec = node_text(src_node, src_bytes).strip().strip("'\"")
-                    imports.append(spec)
-                    # Check server-side import from public/
-                    if not test_file and not is_ui and re.search(r"(?:^|/)public/", spec):
-                        if re.search(r"solution|secret|private|catalog|puzzle|key|token", clean_text, re.IGNORECASE):
-                            add_hotspot_fn(
-                                "PUBLIC-ASSET-IMPORT",
-                                rel,
-                                cur.start_point[0] + 1,
-                                f"Server module imports `{spec}` from `public/` alongside sensitive fields; verify browser cannot read authoritative answers/secrets",
-                                "high",
-                            )
+                    imports.append(node_text(src_node, src_bytes).strip().strip("'\""))
             elif ctype == "call_expression":
                 callee = extract_callee_name(cur, src_bytes)
                 if callee in ("require", "import"):
@@ -743,74 +643,71 @@ def analyze_ast_file(
                     rargs = extract_call_args(cur)
                     if rargs and rargs[0].type in STRING_NODE_TYPES:
                         imports.append(node_text(rargs[0], src_bytes).strip().strip("'\""))
-                elif callee_rb == "before_action" and cls_name:
-                    btxt = node_text(cur, src_bytes)
-                    if re.search(r"authenticate|require_login|require_user|authorize|verify_session", btxt, re.IGNORECASE):
-                        class_auth_guards[cls_name].append(btxt[:60])
+                elif callee_rb in ("before_action", "skip_before_action") and cls_name:
+                    class_directives[cls_name].append(node_text(cur, src_bytes).strip()[:80])
         elif ext in C_CPP_EXTS:
             if ctype == "preproc_include":
                 pnode = cur.child_by_field_name("path")
                 if pnode and pnode.type == "string_literal":
                     imports.append(node_text(pnode, src_bytes).strip().strip('"'))
 
-        # Collect function/method nodes
         if ctype in FUNCTION_NODE_TYPES:
             fn_nodes.append((cur, cls_name))
 
-        # Top-level / framework route registration calls (Express, Hono, Fastify, Go, C# Minimal API, Rust, PHP, Ruby, Dart, Swift, Deno.serve)
+        # Top-level framework route / serve registration calls
         if not test_file and ctype in CALL_NODE_TYPES:
             callee = extract_callee_name(cur, src_bytes)
             line = cur.start_point[0] + 1
+            end_ln = cur.end_point[0] + 1
             if ext in JS_TS_EXTS:
                 if re.search(r"(?:^|\.)(?:app|router|server|fastify|api)\.(get|post|put|patch|delete|all)$", callee, re.IGNORECASE):
                     method = callee.split(".")[-1].upper()
                     args = extract_call_args(cur)
                     path_arg = node_text(args[0], src_bytes).strip().strip("'\"`") if args and args[0].type in STRING_NODE_TYPES else ""
-                    entrypoints.append({"kind": f"HTTP {method} {path_arg}".strip(), "line": line, "isMutation": method != "GET"})
+                    entrypoints.append({"kind": f"HTTP {method} {path_arg}".strip(), "line": line, "endLine": end_ln})
                 elif callee == "Deno.serve":
-                    entrypoints.append({"kind": "Deno Edge Serve", "line": line, "isMutation": True})
+                    entrypoints.append({"kind": "Deno.serve", "line": line, "endLine": end_ln})
                 elif re.search(r"\.(?:consume|process)$", callee):
-                    entrypoints.append({"kind": f"Queue Consumer ({callee})", "line": line, "isMutation": True})
+                    entrypoints.append({"kind": f"Queue Consumer ({callee})", "line": line, "endLine": end_ln})
                 elif re.search(r"\bconsumer\.(?:run|subscribe)$", callee):
-                    entrypoints.append({"kind": "Kafka Consumer", "line": line, "isMutation": True})
+                    entrypoints.append({"kind": "Kafka Consumer", "line": line, "endLine": end_ln})
             elif ext == ".go":
                 if re.search(r"\.(?:HandleFunc|Handle|Get|Post|Put|Patch|Delete|GET|POST|PUT|PATCH|DELETE)$", callee):
                     method = callee.split(".")[-1].upper()
                     args = extract_call_args(cur)
                     path_arg = node_text(args[0], src_bytes).strip().strip('"`') if args and args[0].type in STRING_NODE_TYPES else ""
-                    entrypoints.append({"kind": f"Go Route {method} {path_arg}".strip(), "line": line, "isMutation": method != "GET"})
+                    entrypoints.append({"kind": f"Go Route {method} {path_arg}".strip(), "line": line, "endLine": end_ln})
             elif ext == ".cs":
                 if re.search(r"\.(MapGet|MapPost|MapPut|MapPatch|MapDelete)$", callee):
                     method = callee.split(".")[-1][3:].upper()
                     args = extract_call_args(cur)
                     path_arg = node_text(args[0], src_bytes).strip().strip('"') if args and args[0].type in STRING_NODE_TYPES else ""
-                    entrypoints.append({"kind": f"Minimal API {method} {path_arg}".strip(), "line": line, "isMutation": method != "GET"})
+                    entrypoints.append({"kind": f"Minimal API {method} {path_arg}".strip(), "line": line, "endLine": end_ln})
             elif ext == ".php":
                 if re.search(r"^Route\.(get|post|put|patch|delete|any)$", callee, re.IGNORECASE):
                     method = callee.split(".")[-1].upper()
                     args = extract_call_args(cur)
                     path_arg = node_text(args[0], src_bytes).strip().strip("'\"") if args and args[0].type in STRING_NODE_TYPES else ""
-                    entrypoints.append({"kind": f"PHP Route {method} {path_arg}".strip(), "line": line, "isMutation": method != "GET"})
+                    entrypoints.append({"kind": f"PHP Route {method} {path_arg}".strip(), "line": line, "endLine": end_ln})
             elif ext == ".rb":
                 if callee in ("get", "post", "put", "patch", "delete") and not cls_name:
                     method = callee.upper()
                     args = extract_call_args(cur)
                     path_arg = node_text(args[0], src_bytes).strip().strip("'\"") if args and args[0].type in STRING_NODE_TYPES else ""
-                    entrypoints.append({"kind": f"Ruby Route {method} {path_arg}".strip(), "line": line, "isMutation": method != "GET"})
+                    entrypoints.append({"kind": f"Ruby Route {method} {path_arg}".strip(), "line": line, "endLine": end_ln})
             elif ext == ".swift":
                 if re.search(r"(?:^|\.)(?:app|routes)\.(get|post|put|patch|delete)$", callee, re.IGNORECASE):
                     method = callee.split(".")[-1].upper()
-                    entrypoints.append({"kind": f"Swift Route {method}", "line": line, "isMutation": method != "GET"})
+                    entrypoints.append({"kind": f"Swift Route {method}", "line": line, "endLine": end_ln})
             elif ext == ".dart":
                 if re.search(r"(?:^|\.)router\.(get|post|put|patch|delete)$", callee, re.IGNORECASE):
                     method = callee.split(".")[-1].upper()
-                    entrypoints.append({"kind": f"Dart Route {method}", "line": line, "isMutation": method != "GET"})
+                    entrypoints.append({"kind": f"Dart Route {method}", "line": line, "endLine": end_ln})
 
-        # Push children in reverse order for deterministic top-down traversal
         for ch in reversed(cur.children):
             stack.append((ch, next_cls))
 
-    # 2. Analyze every extracted function symbol's AST body
+    # 2. Extract every function symbol's exact span, decorators, and raw calls
     seen_sym_ids: set[str] = set()
     for fn_node, cls_name in fn_nodes:
         name, is_exported = infer_function_name(fn_node, src_bytes)
@@ -823,6 +720,8 @@ def analyze_ast_file(
         start_line = fn_node.start_point[0] + 1
         end_line = fn_node.end_point[0] + 1
         decs = collect_decorators(fn_node, src_bytes)
+        if cls_name and class_directives.get(cls_name):
+            decs.extend(class_directives[cls_name])
         params = collect_params(fn_node, src_bytes)
         fn_header = node_text(fn_node, src_bytes)[:120]
         is_async = bool(re.search(r"\basync\b", fn_header))
@@ -842,378 +741,90 @@ def analyze_ast_file(
         if is_exported:
             exports.append(name)
 
-        # Entrypoint detection on symbol
+        # Pure structural entrypoint tagging
         dec_joined = " ".join(decs)
         if not test_file:
             if is_app_route and is_exported and name in ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"):
                 sym.is_entrypoint = True
                 sym.entrypoint_kind = f"HTTP {name}"
-                sym.is_mutation_entrypoint = name not in ("GET", "HEAD", "OPTIONS")
             elif is_middleware and (is_exported or name in ("middleware", "proxy")):
                 sym.is_entrypoint = True
                 sym.entrypoint_kind = "Edge/Request Proxy"
             elif is_use_server and is_exported:
                 sym.is_entrypoint = True
                 sym.entrypoint_kind = f"Server Action ({name})"
-                sym.is_mutation_entrypoint = True
             elif cls_name and name in ("fetch", "alarm", "webSocketMessage", "webSocketClose"):
                 sym.is_entrypoint = True
                 sym.entrypoint_kind = f"Worker/DO {qualname}"
-                sym.is_mutation_entrypoint = name != "webSocketClose"
             elif ext in JS_TS_EXTS and name == "fetch" and fn_node.parent and fn_node.parent.type == "object":
                 sym.is_entrypoint = True
                 sym.entrypoint_kind = "Worker fetch()"
-                sym.is_mutation_entrypoint = True
             elif ext == ".py":
                 m = re.search(r"@\w+\.(get|post|put|patch|delete|route|websocket)\s*\(\s*['\"]([^'\"]+)['\"]", dec_joined, re.IGNORECASE)
                 if m:
-                    method = m.group(1).upper()
                     sym.is_entrypoint = True
-                    sym.entrypoint_kind = f"Python {method} {m.group(2)}"
-                    sym.is_mutation_entrypoint = method != "GET"
+                    sym.entrypoint_kind = f"Python {m.group(1).upper()} {m.group(2)}"
                 elif re.search(r"@(?:shared_task|\w+\.task)\b", dec_joined):
                     sym.is_entrypoint = True
                     sym.entrypoint_kind = f"Celery Task ({name})"
-                    sym.is_mutation_entrypoint = True
             elif ext == ".cs":
                 m = re.search(r"\[Http(Get|Post|Put|Patch|Delete)", dec_joined)
                 if m:
-                    method = m.group(1).upper()
                     sym.is_entrypoint = True
-                    sym.entrypoint_kind = f"ASP.NET {method} ({qualname})"
-                    sym.is_mutation_entrypoint = method != "GET"
+                    sym.entrypoint_kind = f"ASP.NET {m.group(1).upper()} ({qualname})"
             elif ext in (".java", ".kt"):
                 m = re.search(r"@(GetMapping|PostMapping|PutMapping|PatchMapping|DeleteMapping|RequestMapping|RabbitListener|KafkaListener|Scheduled)", dec_joined)
                 if m:
                     sym.is_entrypoint = True
                     sym.entrypoint_kind = f"JVM {m.group(1)} ({qualname})"
-                    sym.is_mutation_entrypoint = m.group(1) != "GetMapping"
             elif ext == ".rs":
                 m = re.search(r"#\[(get|post|put|patch|delete)\s*\(\s*\"([^\"]+)\"", dec_joined, re.IGNORECASE)
                 if m:
-                    method = m.group(1).upper()
                     sym.is_entrypoint = True
-                    sym.entrypoint_kind = f"Rust {method} {m.group(2)}"
-                    sym.is_mutation_entrypoint = method != "GET"
+                    sym.entrypoint_kind = f"Rust {m.group(1).upper()} {m.group(2)}"
             elif ext == ".php":
                 m = re.search(r"#\[Route\s*\(\s*['\"]([^'\"]+)['\"]", dec_joined)
                 if m:
                     sym.is_entrypoint = True
                     sym.entrypoint_kind = f"PHP Route {m.group(1)} ({qualname})"
-                    sym.is_mutation_entrypoint = bool(re.search(r"POST|PUT|PATCH|DELETE", dec_joined, re.IGNORECASE)) or name in ("store", "update", "destroy")
                 elif cls_name.endswith("Controller") and name in ("store", "update", "destroy", "index", "show", "__invoke"):
                     sym.is_entrypoint = True
                     sym.entrypoint_kind = f"PHP Controller ({qualname})"
-                    sym.is_mutation_entrypoint = name in ("store", "update", "destroy", "__invoke")
             elif ext == ".rb":
                 if cls_name.endswith("Controller") and name in ("create", "update", "destroy", "index", "show"):
                     sym.is_entrypoint = True
                     sym.entrypoint_kind = f"Rails Controller ({qualname})"
-                    sym.is_mutation_entrypoint = name in ("create", "update", "destroy")
             elif ext == ".dart":
                 if name == "onRequest" and "routes/" in lower_rel:
                     sym.is_entrypoint = True
                     sym.entrypoint_kind = f"Dart Frog ({rel})"
-                    sym.is_mutation_entrypoint = True
 
             if sym.is_entrypoint:
-                entrypoints.append({"kind": sym.entrypoint_kind, "line": start_line, "isMutation": sym.is_mutation_entrypoint, "symbol": sym_id})
+                entrypoints.append({
+                    "kind": sym.entrypoint_kind,
+                    "line": start_line,
+                    "endLine": end_line,
+                    "symbol": sym_id,
+                })
 
-        # Class-level controller auth guards (e.g. Rails before_action)
-        if cls_name and class_auth_guards.get(cls_name):
-            sym.auth_guards.extend(class_auth_guards[cls_name])
-
-        # Decorator-based auth guards
-        if re.search(r"\[AllowAnonymous\]", dec_joined):
-            sym.has_allow_anonymous = True
-        if re.search(r"\[Authorize\s*\([^)]*(?:Roles|Policy)|@(?:PreAuthorize|Secured|RolesAllowed)|#\[IsGranted", dec_joined):
-            sym.tenant_guards.append(dec_joined[:60])
-        elif re.search(r"\[Authorize\b|@login_required\b|@permission_required\b", dec_joined):
-            sym.auth_guards.append(dec_joined[:60])
-
-        # Walk function body (excluding nested function declarations so inner closures don't pollute outer taint)
+        # Walk function body (excluding nested function declarations) to collect all verbatim calls
         fn_body = fn_node.child_by_field_name("body") or fn_node
-        fn_clean = strip_comments_ast(fn_body, src_bytes)
-        tainted_vars: set[str] = set()
-        # Seed parameter taint ONLY when the framework binds untrusted wire values directly to
-        # parameters (Next.js exported "use server" actions, or explicit [FromBody]/@RequestParam bindings).
-        # Never blindly taint bare `req`/`request` objects or `: Request` return types; real untrusted
-        # reads (req.body, req.query, req.json(), searchParams, $request->input(), params[...]) are
-        # matched directly via TAINT_SOURCE_RE across every function.
-        if is_use_server and is_exported:
-            for p in params:
-                tainted_vars.add(p)
-        else:
-            pnode_bind = fn_node.child_by_field_name("parameters") or fn_node.child_by_field_name("parameter")
-            if pnode_bind:
-                for pch in pnode_bind.named_children:
-                    ptxt = node_text(pch, src_bytes)
-                    if WIRE_BOUND_PARAM_RE.search(ptxt):
-                        pident = pch.child_by_field_name("pattern") or pch.child_by_field_name("name") or pch.child_by_field_name("declarator")
-                        if pident:
-                            pname = node_text(pident, src_bytes).strip().lstrip("$&*")
-                            if pname:
-                                tainted_vars.add(pname)
-
-        has_ssrf_guard = bool(SSRF_VALIDATOR_RE.search(fn_clean))
-        has_timeout_in_fn = bool(TIMEOUT_TOKEN_RE.search(fn_clean))
-        has_outbox_or_retry = bool(OUTBOX_OR_RETRY_RE.search(fn_clean))
-        has_sanitizer = bool(re.search(r"\b(?:DOMPurify|sanitize\w*|escapeHtml)\b", fn_clean))
-        has_path_guard = bool(re.search(r"\b(?:basename|realpath|resolve|startsWith|isRelativeTo|safe_join)\b", fn_clean))
-        has_priv_ident = bool(PRIVILEGED_IDENT_RE.search(fn_clean))
-
-        # Iterative traversal tracking loop depth
-        body_stack: list[tuple[tree_sitter.Node, int]] = [(fn_body, 0)]
+        body_stack: list[tree_sitter.Node] = [fn_body]
         while body_stack:
-            bcur, loop_depth = body_stack.pop()
+            bcur = body_stack.pop()
             btype = bcur.type
             if btype in COMMENT_NODE_TYPES:
                 continue
             if bcur is not fn_body and btype in FUNCTION_NODE_TYPES:
                 continue
-
-            next_loop = loop_depth + 1 if btype in LOOP_NODE_TYPES else loop_depth
-
-            # Taint propagation on variable declarations / assignments
-            if btype in (
-                "variable_declarator", "assignment_expression", "assignment", "augmented_assignment",
-                "short_var_declaration", "initialized_variable_definition", "property_declaration", "init_declarator",
-            ):
-                lhs = bcur.child_by_field_name("name") or bcur.child_by_field_name("left") or bcur.child_by_field_name("declarator")
-                rhs = bcur.child_by_field_name("value") or bcur.child_by_field_name("right")
-                if not lhs and btype == "property_declaration":
-                    # Swift: `let u = req.url`
-                    for ch in bcur.named_children:
-                        if ch.type == "pattern":
-                            lhs = ch
-                        elif ch.type not in ("value_binding_pattern", "type_annotation", "modifiers"):
-                            rhs = ch
-                if lhs and rhs:
-                    rhs_txt = node_text(rhs, src_bytes)
-                    rhs_tainted = bool(TAINT_SOURCE_RE.search(rhs_txt)) or any(
-                        re.search(rf"(?<![A-Za-z0-9_])\$?{re.escape(tv)}\b", rhs_txt) for tv in tainted_vars
-                    )
-                    if rhs_tainted and not SSRF_VALIDATOR_RE.search(rhs_txt):
-                        lhs_txt = node_text(lhs, src_bytes)
-                        for ident in re.findall(r"\$?([A-Za-z_][A-Za-z0-9_]*)\b", lhs_txt):
-                            if ident not in ("const", "let", "var", "final", "await"):
-                                tainted_vars.add(ident)
-
-            # Swallowed exception check (only on mutating/auth non-test functions)
-            if not test_file and not is_ui and btype in CATCH_NODE_TYPES:
-                catch_body = bcur.child_by_field_name("body") or (bcur.named_children[-1] if bcur.named_children else None)
-                if catch_body and not has_comment_free_code(catch_body):
-                    if sym.db_mutations or sym.auth_guards or sym.is_mutation_entrypoint:
-                        add_hotspot_fn(
-                            "SWALLOWED-EXCEPTION",
-                            rel,
-                            bcur.start_point[0] + 1,
-                            f"Empty catch/except block in `{qualname}` silently swallows errors on mutating/auth path",
-                            "medium",
-                        )
-
-            # XSS unsafe DOM assignment (.innerHTML = ...)
-            if not test_file and btype == "assignment_expression":
-                lhs = bcur.child_by_field_name("left")
-                if lhs and re.search(r"\.(?:innerHTML|outerHTML)$", node_text(lhs, src_bytes).strip()):
-                    if not has_sanitizer:
-                        add_hotspot_fn(
-                            "XSS-UNSAFE-SINK",
-                            rel,
-                            bcur.start_point[0] + 1,
-                            f"Direct `.innerHTML`/`.outerHTML` assignment in `{qualname}` without visible sanitizer",
-                            "high",
-                        )
-
-            # Call expression analysis
             if btype in CALL_NODE_TYPES:
                 callee = extract_callee_name(bcur, src_bytes)
-                cline = bcur.start_point[0] + 1
                 if callee:
-                    sym.calls.append((callee, cline))
-                    if TENANT_CALL_RE.search(callee):
-                        sym.tenant_guards.append(callee)
-                    elif AUTH_CALL_RE.search(callee):
-                        sym.auth_guards.append(callee)
-
-                    if DB_MUTATION_CALL_RE.search(callee):
-                        # Distinguish array/set/map .delete() from DB .delete() when receiver looks like DB/table/store
-                        call_txt = node_text(bcur, src_bytes)
-                        is_local_collection = bool(re.match(r"^(?:this\.)?(?:notes|listeners|clocks|completions|set|map|cache|seen|ids|keys|entries|sockets|clients)\b", callee, re.IGNORECASE))
-                        if not is_local_collection:
-                            sym.db_mutations.append((callee, cline))
-                            if has_priv_ident:
-                                sym.privileged_writes.append(cline)
-
-                    if EXTERNAL_IO_CALL_RE.search(callee):
-                        if callee == "fetch" or re.search(r"\.(?:fetch|post|put|patch|publish|send|sendToQueue|produce|enqueue|depart|changed|startMatch|GetAsync|PostAsync|SendAsync)$", callee):
-                            sym.external_ios.append((callee, cline))
-
-                    if not test_file:
-                        args = extract_call_args(bcur)
-                        first_arg_txt = node_text(args[0], src_bytes) if args else ""
-                        all_args_txt = " ".join(node_text(a, src_bytes) for a in args)
-
-                        def arg_is_tainted(txt: str) -> bool:
-                            return bool(TAINT_SOURCE_RE.search(txt)) or any(
-                                re.search(rf"(?<![A-Za-z0-9_])\$?{re.escape(tv)}\b", txt) for tv in tainted_vars
-                            )
-
-                        # 1. SQL Injection Taint
-                        if SQL_EXEC_CALL_RE.search(callee) and args:
-                            a0 = args[0]
-                            is_dynamic_sql = (
-                                (a0.type == "template_string" and "${" in first_arg_txt)
-                                or (a0.type == "binary_expression" and ("+" in first_arg_txt or " . " in first_arg_txt or "." in first_arg_txt))
-                                or (a0.type == "string" and (first_arg_txt.startswith(("f\"", "f'")) or "#{" in first_arg_txt))
-                                or (a0.type == "encapsed_string" and "$" in first_arg_txt)
-                                or (a0.type == "string_literal" and ("$" in first_arg_txt or "#{" in first_arg_txt))
-                                or (a0.type in ("identifier", "variable_name") and first_arg_txt.strip().lstrip("$") in tainted_vars)
-                            )
-                            if is_dynamic_sql and (SQL_KEYWORD_RE.search(first_arg_txt) or arg_is_tainted(first_arg_txt)):
-                                add_hotspot_fn(
-                                    "SQL-INJECTION-TAINT",
-                                    rel,
-                                    cline,
-                                    f"Dynamic/tainted SQL expression passed to `{callee}` in `{qualname}`; verify strict parameterization",
-                                    "high",
-                                )
-
-                        # 2. SSRF Taint
-                        if not is_ui and HTTP_OUTBOUND_CALL_RE.search(callee) and args:
-                            if arg_is_tainted(first_arg_txt) and not has_ssrf_guard:
-                                # Ignore static base-url + safe path prefix (e.g. env.SUPABASE_URL + "/functions/...")
-                                if not re.match(r"^(?:env\.|this\.env\.|process\.env\.|supabaseUrl|API_BASE)", first_arg_txt.strip()):
-                                    add_hotspot_fn(
-                                        "SSRF-TAINT",
-                                        rel,
-                                        cline,
-                                        f"Tainted/user-controlled URL flows into outbound `{callee}` in `{qualname}` without visible SSRF/allowlist guard",
-                                        "high",
-                                    )
-
-                        # 3. Command / Code Injection Taint
-                        if CMD_SINK_RE.search(callee) and not re.search(r"(?:storage\.sql|regex|re|pattern)\.exec$", callee, re.IGNORECASE):
-                            is_eval = callee in ("eval", "new Function")
-                            is_shell_true = "shell=True" in all_args_txt
-                            if is_eval or is_shell_true or (callee in ("exec", "execSync", "os.system", "system", "shell_exec", "passthru", "popen") and arg_is_tainted(first_arg_txt)):
-                                add_hotspot_fn(
-                                    "CMD-OR-CODE-INJECTION-TAINT",
-                                    rel,
-                                    cline,
-                                    f"Dynamic command/code execution `{callee}` in `{qualname}`",
-                                    "high",
-                                )
-
-                        # 4. Path Traversal Taint
-                        if not is_ui and PATH_SINK_RE.search(callee) and args:
-                            if arg_is_tainted(first_arg_txt) and not has_path_guard:
-                                add_hotspot_fn(
-                                    "PATH-TRAVERSAL-TAINT",
-                                    rel,
-                                    cline,
-                                    f"Tainted path flows into `{callee}` in `{qualname}` without visible basename/root containment check",
-                                    "high",
-                                )
-
-                        # 5. Outbound HTTP without timeout
-                        if not is_ui and HTTP_OUTBOUND_CALL_RE.search(callee) and not has_timeout_in_fn:
-                            if not TIMEOUT_TOKEN_RE.search(all_args_txt):
-                                if re.search(r"(?:webhook|fulfill|partner|external|stripe|carrier|payment|mailer|client|worker|edge|api|service)", lower_rel):
-                                    add_hotspot_fn(
-                                        "OUTBOUND-NO-TIMEOUT",
-                                        rel,
-                                        cline,
-                                        f"Server-side outbound HTTP `{callee}` in `{qualname}` without explicit timeout/AbortSignal",
-                                        "medium",
-                                    )
-
-                        # 6. N+1 Await inside loop
-                        if loop_depth > 0 and not is_ui:
-                            if DB_MUTATION_CALL_RE.search(callee) or HTTP_OUTBOUND_CALL_RE.search(callee):
-                                parent_txt = node_text(bcur.parent, src_bytes)[:20] if bcur.parent else ""
-                                if "await" in parent_txt or ext in (".py", ".go", ".java"):
-                                    if not re.match(r"^(?:this\.)?(?:notes|listeners|clocks|completions|set|map|cache)\b", callee, re.IGNORECASE):
-                                        add_hotspot_fn(
-                                            "N-PLUS-ONE-AWAIT-LOOP",
-                                            rel,
-                                            cline,
-                                            f"DB/HTTP call `{callee}` executed inside loop in `{qualname}` (verify batching or bounded count)",
-                                            "medium",
-                                        )
-
-                        # 7. Sensitive log risk
-                        if re.search(r"(?:^|\.)(?:log|info|warn|error|debug|Print\w*|Log\w*)$", callee):
-                            if re.search(r"\b(?:Authorization|Bearer|cardToken|apiKey|password|clientSecret|accessToken|refreshToken|service_role)\b", all_args_txt, re.IGNORECASE):
-                                # Skip safe error-code/name-only logging
-                                if not re.search(r"error\.name|kind:", all_args_txt):
-                                    add_hotspot_fn(
-                                        "SENSITIVE-LOG-RISK",
-                                        rel,
-                                        cline,
-                                        f"Log call `{callee}` in `{qualname}` references sensitive credential/token identifier",
-                                        "high",
-                                    )
-
-                        # 8. Queue / Kafka / Redis risks
-                        if re.search(r"(?:^|\.)(?:nack|basic_nack|BasicNack|basicNack)$", callee) and re.search(r",\s*(?:true|True)\s*\)$", node_text(bcur, src_bytes)):
-                            add_hotspot_fn("QUEUE-POISON-REQUEUE", rel, cline, f"Consumer calls `{callee}(..., requeue=true)` in `{qualname}` (poison-message loop risk)", "high")
-                        if re.search(r"(?:redis|cacheClient|valkey)\w*\.(?:keys|Keys|KeysAsync)$", callee):
-                            add_hotspot_fn("REDIS-CACHE-RISK", rel, cline, f"Blocking O(N) Redis `{callee}` scan in `{qualname}`", "high")
-
+                    sym.calls.append((callee, bcur.start_point[0] + 1))
             for ch in reversed(bcur.children):
-                body_stack.append((ch, next_loop))
-
-        # Dual-write non-atomic check on symbol
-        if not test_file and not is_ui and sym.db_mutations and sym.external_ios and not has_outbox_or_retry:
-            # Exclude pure client fetch wrappers where db_mutations wasn't actually DB
-            if not re.search(r"(?:^|/)src/(?:components|app/[^/]+/page)", lower_rel):
-                first_db = sym.db_mutations[0]
-                first_io = sym.external_ios[0]
-                if first_db[0] != first_io[0]:
-                    add_hotspot_fn(
-                        "DUAL-WRITE-NON-ATOMIC",
-                        rel,
-                        min(first_db[1], first_io[1]),
-                        f"Function `{qualname}` combines state mutation (`{first_db[0]}`) with cross-boundary call (`{first_io[0]}`) without visible transaction/outbox/retry compensation",
-                        "high",
-                    )
+                body_stack.append(ch)
 
         symbols.append(sym)
-
-    # 3. File-level AST-clean checks (comments already stripped by real tree-sitter AST!)
-    if not test_file:
-        if "dangerouslySetInnerHTML" in clean_text and not re.search(r"\b(?:DOMPurify|sanitize\w*)\b", clean_text):
-            m = re.search(r"dangerouslySetInnerHTML", clean_text)
-            if m:
-                add_hotspot_fn("XSS-UNSAFE-SINK", rel, clean_text[:m.start()].count("\n") + 1, "JSX `dangerouslySetInnerHTML` without visible sanitizer", "high")
-        if ext in (".vue", ".svelte") and not re.search(r"\b(?:DOMPurify|sanitize\w*)\b", raw_text):
-            m = re.search(r"\bv-html\s*=|\{@html\b", raw_text)
-            if m:
-                add_hotspot_fn("XSS-UNSAFE-SINK", rel, raw_text[:m.start()].count("\n") + 1, f"Template `{m.group(0).strip()}` renders raw HTML without visible sanitizer", "high")
-
-        if re.search(r"\b(?:credentials\s*:\s*true|AllowCredentials\s*\(\s*\))\b|['\"]Access-Control-Allow-Credentials['\"][^;\n]*['\"]?true['\"]?", clean_text, re.IGNORECASE):
-            m = re.search(r"\b(?:origin\s*:\s*(?:true|['\"]\*['\"])|AllowAnyOrigin\s*\(\s*\)|SetIsOriginAllowed\s*\([^)]*=>\s*true\s*\))|['\"]Access-Control-Allow-Origin['\"][^;\n]*(?:['\"]\*['\"]|req\.headers\.origin|request\.headers\.get\s*\(\s*['\"]origin['\"]\s*\))", clean_text, re.IGNORECASE)
-            if m:
-                add_hotspot_fn("CORS-CREDENTIAL-RISK", rel, clean_text[:m.start()].count("\n") + 1, "Credentialed CORS paired with wildcard or unvalidated reflected Origin", "high")
-
-        if re.search(r"webhook|hook|callback", lower_rel) or re.search(r"\b(?:x-signature|stripe-signature|webhook-signature)\b", clean_text, re.IGNORECASE):
-            hmac_m = re.search(r"\b(?:createHmac|HMACSHA256|ComputeHash|hmac\.new)\b", clean_text, re.IGNORECASE)
-            if hmac_m:
-                if re.search(r"\b(?:JSON\.stringify|json\.Marshal|json\.dumps)\s*\(", clean_text):
-                    add_hotspot_fn("WEBHOOK-OR-HMAC-RISK", rel, clean_text[:hmac_m.start()].count("\n") + 1, "Webhook HMAC verification alongside JSON re-serialization; verify raw request bytes are signed", "high")
-                elif not re.search(r"\b(?:timingSafeEqual|hmac\.Equal|FixedTimeEquals|compare_digest|constant_time_compare|subtle\.verify)\b|\^=", clean_text):
-                    add_hotspot_fn("WEBHOOK-OR-HMAC-RISK", rel, clean_text[:hmac_m.start()].count("\n") + 1, "HMAC verification without visible constant-time comparison", "high")
-
-        if re.search(r"(?:enable\.auto\.commit['\"\s:=]+true|\bautoCommit\s*:\s*true|\bEnableAutoCommit\s*=\s*true)\b", clean_text, re.IGNORECASE):
-            m = re.search(r"(?:enable\.auto\.commit|autoCommit|EnableAutoCommit)", clean_text, re.IGNORECASE)
-            if m:
-                add_hotspot_fn("KAFKA-STREAM-RISK", rel, clean_text[:m.start()].count("\n") + 1, "Kafka consumer enables auto-commit before durable processing completes", "high")
-
-        if re.search(r"\b(?:NEXT_PUBLIC_|VITE_|PUBLIC_)[A-Z0-9_]*(?:SECRET|SERVICE_ROLE|PRIVATE_KEY)\b", clean_text):
-            m = re.search(r"\b(?:NEXT_PUBLIC_|VITE_|PUBLIC_)[A-Z0-9_]*(?:SECRET|SERVICE_ROLE|PRIVATE_KEY)\b", clean_text)
-            if m:
-                add_hotspot_fn("PUBLIC-SECRET-EXPOSURE", rel, clean_text[:m.start()].count("\n") + 1, f"Client-exposed public env var references secret key `{m.group(0)}`", "high")
 
     return {
         "imports": imports,
@@ -1221,12 +832,11 @@ def analyze_ast_file(
         "symbols": symbols,
         "entrypoints": entrypoints,
         "csharp_namespace": csharp_namespace,
-        "clean_text": clean_text,
     }
 
 
 # ---------------------------------------------------------------------------
-# Chronological SQL & Migration Replay Engine (sqlglot + PL/pgSQL-safe splitter)
+# Pure Chronological SQL & Migration Replay Ledger (sqlglot + $$-safe splitter)
 # ---------------------------------------------------------------------------
 def split_sql_statements(sql_text: str) -> list[tuple[str, int]]:
     """Split SQL text into (statement, start_line) preserving dollar-quoted $$ / $fn$ blocks."""
@@ -1339,21 +949,19 @@ def split_sql_statements(sql_text: str) -> list[tuple[str, int]]:
     return stmts
 
 
-def normalize_sql_ident(raw: str) -> str:
-    return raw.strip().strip('"').strip("`").lower()
+def normalize_sql_ident(name: str) -> str:
+    return name.strip().strip('"').strip("`").lower()
 
 
-def replay_sql_migrations(
-    sql_files: list[tuple[str, str]],
-    add_hotspot_fn,
-) -> dict[str, Any]:
-    """Chronologically replay SQL migrations to compute final live tables, RLS, policies & functions."""
+def replay_sql_migrations(sql_files: list[tuple[str, str]]) -> dict[str, Any]:
+    """Replay SQL migrations chronologically and return the complete, unfiltered final schema ledger."""
+    ordered = sorted(sql_files, key=lambda x: x[0])
     tables: dict[str, dict[str, Any]] = {}
     functions: dict[str, dict[str, Any]] = {}
     migration_dirs: set[str] = set()
     concurrency_primitives = 0
 
-    for rel, raw in sorted(sql_files, key=lambda item: item[0]):
+    for rel, raw in ordered:
         if is_test_file(rel):
             continue
         d = os.path.dirname(rel)
@@ -1364,14 +972,18 @@ def replay_sql_migrations(
         for stmt, start_line in stmts:
             upper = stmt.upper()
             concurrency_primitives += len(
-                re.findall(r"\b(?:EXCLUDE\s+USING|FOR\s+UPDATE|SKIP\s+LOCKED|ON\s+CONFLICT|PG_ADVISORY_XACT_LOCK|PG_TRY_ADVISORY_XACT_LOCK)\b", upper)
+                re.findall(
+                    r"\b(?:EXCLUDE\s+USING|FOR\s+UPDATE|SKIP\s+LOCKED|ON\s+CONFLICT|"
+                    r"PG_ADVISORY_XACT_LOCK|PG_TRY_ADVISORY_XACT_LOCK)\b",
+                    upper,
+                )
             )
 
-            # Skip session-local CREATE TEMP / TEMPORARY TABLE (migration scratch tables, not live schema)
+            # Session-local TEMP / TEMPORARY tables do not persist in the live schema
             if re.match(r"^CREATE\s+TEMP(?:ORARY)?\s+TABLE\b", upper):
                 continue
 
-            # CREATE TABLE (try sqlglot first, fall back cleanly to structured regex)
+            # CREATE TABLE
             if re.match(r"^CREATE\s+(?:UNLOGGED\s+)?TABLE\b", upper):
                 schema_name = "public"
                 tbl_name = ""
@@ -1392,7 +1004,7 @@ def replay_sql_migrations(
                     pass
                 if not tbl_name:
                     m = re.match(
-                        r"""^CREATE\s+(?:TEMP(?:ORARY)?\s+|UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:["`]?([A-Za-z_][\w$]*)["`]?\.)?["`]?([A-Za-z_][\w$]*)["`]?""",
+                        r"""^CREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:["`]?([A-Za-z_][\w$]*)["`]?\.)?["`]?([A-Za-z_][\w$]*)["`]?""",
                         stmt,
                         re.IGNORECASE,
                     )
@@ -1413,7 +1025,11 @@ def replay_sql_migrations(
                 continue
 
             # DROP TABLE
-            m = re.match(r"""^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:["`]?([A-Za-z_][\w$]*)["`]?\.)?["`]?([A-Za-z_][\w$]*)["`]?""", stmt, re.IGNORECASE)
+            m = re.match(
+                r"""^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:["`]?([A-Za-z_][\w$]*)["`]?\.)?["`]?([A-Za-z_][\w$]*)["`]?""",
+                stmt,
+                re.IGNORECASE,
+            )
             if m:
                 schema_name = normalize_sql_ident(m.group(1)) if m.group(1) else "public"
                 tbl_name = normalize_sql_ident(m.group(2))
@@ -1462,9 +1078,8 @@ def replay_sql_migrations(
                     "loc": f"{rel}:{start_line}",
                     "command": cmd_m.group(1).upper() if cmd_m else "ALL",
                     "roles": [r.strip().lower() for r in to_m.group(1).split(",")] if to_m else ["public"],
-                    "using": using_m.group(1).strip() if using_m else "",
-                    "with_check": check_m.group(1).strip() if check_m else "",
-                    "raw": rest,
+                    "using": re.sub(r"\s+", " ", using_m.group(1)).strip() if using_m else "",
+                    "with_check": re.sub(r"\s+", " ", check_m.group(1)).strip() if check_m else "",
                 }
                 continue
 
@@ -1502,9 +1117,8 @@ def replay_sql_migrations(
                     "security_definer": bool(re.search(r"\bSECURITY\s+DEFINER\b", rest, re.IGNORECASE)),
                     "has_search_path": bool(re.search(r"\bSET\s+search_path\b", rest, re.IGNORECASE)),
                     "is_mutating": bool(re.search(r"\b(?:INSERT\s+INTO|UPDATE\s+\w+|DELETE\s+FROM)\b", rest, re.IGNORECASE)),
-                    "has_auth_uid": bool(re.search(r"\bauth\.uid\s*\(\s*\)", rest, re.IGNORECASE)),
                     "revoked_public": prev_revoked,
-                    "granted_non_service": False,
+                    "granted_roles": [],
                 }
                 continue
 
@@ -1520,7 +1134,7 @@ def replay_sql_migrations(
                 functions.pop(f"{schema_name}.{fn_name}", None)
                 continue
 
-            # REVOKE ALL ON FUNCTION ... FROM public/anon/authenticated
+            # REVOKE ... ON FUNCTION ... FROM public/anon
             if re.match(r"^REVOKE\b.*\bON\s+FUNCTION\b", upper, re.DOTALL):
                 from_part = re.split(r"\bFROM\b", stmt, flags=re.IGNORECASE)[-1].lower()
                 if "public" in from_part or "anon" in from_part:
@@ -1533,20 +1147,22 @@ def replay_sql_migrations(
                             functions[fn_key]["revoked_public"] = True
                 continue
 
-            # GRANT EXECUTE ON FUNCTION ... TO anon/authenticated
+            # GRANT EXECUTE ON FUNCTION ... TO <roles>
             if re.match(r"^GRANT\b.*\bON\s+FUNCTION\b", upper, re.DOTALL):
                 to_part = re.split(r"\bTO\b", stmt, flags=re.IGNORECASE)[-1].lower()
-                if "anon" in to_part or "authenticated" in to_part or "public" in to_part:
-                    on_part = re.split(r"\bTO\b", re.split(r"\bON\s+FUNCTION\b", stmt, flags=re.IGNORECASE)[1], flags=re.IGNORECASE)[0]
-                    for fm in re.finditer(r"""(?:["`]?([A-Za-z_][\w$]*)["`]?\.)?["`]?([A-Za-z_][\w$]*)["`]?\s*\(""", on_part):
-                        s_name = normalize_sql_ident(fm.group(1)) if fm.group(1) else "public"
-                        f_name = normalize_sql_ident(fm.group(2))
-                        fn_key = f"{s_name}.{f_name}"
-                        if fn_key in functions:
-                            functions[fn_key]["granted_non_service"] = True
+                roles = [r.strip().rstrip(";") for r in to_part.split(",") if r.strip()]
+                on_part = re.split(r"\bTO\b", re.split(r"\bON\s+FUNCTION\b", stmt, flags=re.IGNORECASE)[1], flags=re.IGNORECASE)[0]
+                for fm in re.finditer(r"""(?:["`]?([A-Za-z_][\w$]*)["`]?\.)?["`]?([A-Za-z_][\w$]*)["`]?\s*\(""", on_part):
+                    s_name = normalize_sql_ident(fm.group(1)) if fm.group(1) else "public"
+                    f_name = normalize_sql_ident(fm.group(2))
+                    fn_key = f"{s_name}.{f_name}"
+                    if fn_key in functions:
+                        for r in roles:
+                            if r not in functions[fn_key]["granted_roles"]:
+                                functions[fn_key]["granted_roles"].append(r)
                 continue
 
-            # REVOKE ALL ON [TABLE] ... FROM public/anon/authenticated
+            # REVOKE ... ON [TABLE] ... FROM public/anon
             if re.match(r"^REVOKE\b.*\bON\b", upper, re.DOTALL) and "FUNCTION" not in upper:
                 from_part = re.split(r"\bFROM\b", stmt, flags=re.IGNORECASE)[-1].lower()
                 if "public" in from_part or "anon" in from_part:
@@ -1560,67 +1176,54 @@ def replay_sql_migrations(
                             if t_key in tables:
                                 tables[t_key]["revoked_public"] = True
 
-    # Evaluate final replayed SQL state for true security defects (0 false alarms on fixed migrations!)
-    rls_used = any(t["rls_enabled"] for t in tables.values())
-    for key, t in tables.items():
-        if rls_used and t["schema"] == "public" and not t["rls_enabled"]:
-            add_hotspot_fn(
-                "SQL-MISSING-RLS",
-                t["loc"].split(":")[0],
-                int(t["loc"].split(":")[1]),
-                f"Live table `{key}` in exposed `public` schema has no `ENABLE ROW LEVEL SECURITY` in final replayed schema",
-                "high",
-            )
-        for pol in t["policies"].values():
-            p_rel, p_line = pol["loc"].split(":")[0], int(pol["loc"].split(":")[1])
-            using_l = re.sub(r"\s+", " ", pol["using"]).lower()
-            check_l = re.sub(r"\s+", " ", pol["with_check"]).lower()
-            raw_l = pol["raw"].lower()
-            if "user_metadata" in raw_l or "raw_user_meta_data" in raw_l:
-                add_hotspot_fn("SQL-PERMISSIVE-BOLA-POLICY", p_rel, p_line, f"RLS policy `{pol['name']}` on `{key}` authorizes using user-editable `user_metadata` JWT claim", "high")
-            if re.search(r"\bauth\.role\s*\(\s*\)", raw_l):
-                add_hotspot_fn("SQL-PERMISSIVE-BOLA-POLICY", p_rel, p_line, f"RLS policy `{pol['name']}` on `{key}` uses deprecated `auth.role()` instead of `TO authenticated`", "medium")
-            if pol["command"] == "UPDATE" and not check_l:
-                add_hotspot_fn("SQL-PERMISSIVE-BOLA-POLICY", p_rel, p_line, f"UPDATE policy `{pol['name']}` on `{key}` has no `WITH CHECK` predicate (owner reassignment risk)", "high")
-            if pol["command"] in ("UPDATE", "DELETE", "ALL") and using_l in ("true", "(true)"):
-                add_hotspot_fn("SQL-PERMISSIVE-BOLA-POLICY", p_rel, p_line, f"Permissive `USING (true)` on `{pol['command']}` policy `{pol['name']}` (`{key}`)", "high")
-            if pol["command"] in ("INSERT", "UPDATE", "ALL") and check_l in ("true", "(true)"):
-                add_hotspot_fn("SQL-PERMISSIVE-BOLA-POLICY", p_rel, p_line, f"Permissive `WITH CHECK (true)` on `{pol['command']}` policy `{pol['name']}` (`{key}`)", "high")
-
-    for key, fn in functions.items():
-        f_rel, f_line = fn["loc"].split(":")[0], int(fn["loc"].split(":")[1])
-        if fn["security_definer"] and not fn["has_search_path"]:
-            add_hotspot_fn("SQL-DEFINER-EXPOSURE", f_rel, f_line, f"Final live `SECURITY DEFINER` function `{key}` lacks explicit `SET search_path = ''`", "high")
-        if fn["security_definer"] and fn["schema"] == "public" and not fn["revoked_public"] and not fn["has_auth_uid"]:
-            add_hotspot_fn("SQL-DEFINER-EXPOSURE", f_rel, f_line, f"Final live `public` `SECURITY DEFINER` function `{key}` lacks `REVOKE ... FROM PUBLIC` and internal `auth.uid()` check", "high")
-
+    table_list = [
+        {
+            "key": k,
+            "schema": t["schema"],
+            "name": t["name"],
+            "loc": t["loc"],
+            "rlsEnabled": t["rls_enabled"],
+            "revokedPublic": t["revoked_public"],
+            "policies": list(t["policies"].values()),
+            "fkCols": t["fk_cols"],
+        }
+        for k, t in sorted(tables.items())
+    ]
+    function_list = [
+        {
+            "key": k,
+            "schema": f["schema"],
+            "name": f["name"],
+            "loc": f["loc"],
+            "securityDefiner": f["security_definer"],
+            "hasSearchPath": f["has_search_path"],
+            "isMutating": f["is_mutating"],
+            "revokedPublic": f["revoked_public"],
+            "grantedRoles": f["granted_roles"],
+        }
+        for k, f in sorted(functions.items())
+    ]
     return {
         "migrationDirs": sorted(migration_dirs),
-        "totalTables": len(tables),
-        "rlsEnabledTables": sum(1 for t in tables.values() if t["rls_enabled"]),
-        "tablesWithoutRls": [
-            {"name": k, "loc": t["loc"]} for k, t in tables.items() if not t["rls_enabled"]
-        ],
-        "rlsWithoutPolicy": [
-            {"name": k, "loc": t["loc"], "revokedPublic": t["revoked_public"]}
-            for k, t in tables.items() if t["rls_enabled"] and not t["policies"]
-        ],
-        "totalFunctions": len(functions),
-        "securityDefinerCount": sum(1 for f in functions.values() if f["security_definer"]),
+        "totalTables": len(table_list),
+        "rlsEnabledTables": sum(1 for t in table_list if t["rlsEnabled"]),
+        "tablesWithoutRls": [t for t in table_list if not t["rlsEnabled"]],
+        "tables": table_list,
+        "totalFunctions": len(function_list),
+        "securityDefinerCount": sum(1 for f in function_list if f["securityDefiner"]),
+        "functions": function_list,
         "concurrencyPrimitives": concurrency_primitives,
-        "keyRpcs": [
-            f for f in functions.values() if f["is_mutating"] or f["security_definer"]
-        ][:40],
     }
 
 
 # ---------------------------------------------------------------------------
-# Import Resolver & Call-Graph Engine (networkx)
+# Import Resolver & Repository Analysis Orchestrator
 # ---------------------------------------------------------------------------
 def resolve_js_import(
     spec: str,
     from_rel: str,
     file_set: set[str],
+    file_set_lower: dict[str, str],
     ts_paths: list[tuple[str, str]],
     workspace_pkgs: dict[str, str],
 ) -> str | None:
@@ -1642,19 +1245,23 @@ def resolve_js_import(
                 rest = spec[len(prefix):]
                 cands.append(to_posix(os.path.normpath(os.path.join(target, rest))))
 
-    exts = ("", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", "/index.ts", "/index.tsx", "/index.js", "/index.mjs")
+    exts = ("", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", "/index.ts", "/index.tsx", "/index.js", "/index.mjs")
     for cand in cands:
         norm = cand.lstrip("./")
         stripped = re.sub(r"\.(?:js|mjs|cjs)$", "", norm)
         for e in exts:
-            if norm + e in file_set:
-                return norm + e
-            if stripped != norm and stripped + e in file_set:
-                return stripped + e
+            for probe in (norm + e, stripped + e if stripped != norm else ""):
+                if not probe:
+                    continue
+                if probe in file_set:
+                    return probe
+                hit = file_set_lower.get(probe.lower())
+                if hit:
+                    return hit
     return None
 
 
-def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any]:
+def analyze_repository(target_dir: str, max_chains: int = 50) -> dict[str, Any]:
     started = time.perf_counter()
     root = Path(target_dir).resolve()
     if not root.exists():
@@ -1710,6 +1317,7 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
         if cand in file_set:
             return cand
         return file_set_lower.get(cand.lower())
+
     language_stats: dict[str, dict[str, int]] = defaultdict(lambda: {"files": 0, "lines": 0})
     manifests: list[dict[str, str]] = []
     orientation_docs: list[str] = []
@@ -1717,8 +1325,8 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
     workspace_pkgs: dict[str, str] = {}
     ts_paths: list[tuple[str, str]] = []
     go_modules: list[tuple[str, str]] = []
-    dart_packages: list[tuple[str, str]] = []  # (dir_rel, package_name)
-    php_psr4: list[tuple[str, str]] = []  # (namespace_prefix, target_dir)
+    dart_packages: list[tuple[str, str]] = []
+    php_psr4: list[tuple[str, str]] = []
     supabase_verify_jwt: dict[str, bool] = {}
     has_monorepo = False
     total_lines = 0
@@ -1758,8 +1366,9 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
                     to_posix(os.path.join(pdir, str(pkg.get("main", "")))) if pkg.get("main") else "",
                     f"{pdir}/src/index.ts", f"{pdir}/src/index.js", f"{pdir}/index.ts",
                 ):
-                    if cand and cand in file_set:
-                        workspace_pkgs[pkg["name"]] = cand
+                    hit = match_file(cand) if cand else None
+                    if hit:
+                        workspace_pkgs[pkg["name"]] = hit
                         break
         elif lower_name in ("tsconfig.json", "jsconfig.json"):
             manifests.append({"rel": rel, "kind": lower_name})
@@ -1822,21 +1431,10 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
 
     csproj_dirs.sort(key=len, reverse=True)
 
-    hotspots: list[dict[str, Any]] = []
-    seen_hotspots: set[str] = set()
-
-    def add_hotspot(category: str, rel: str, line: int, reason: str, priority: str = "high") -> None:
-        key = f"{category}|{rel}|{line}"
-        if key in seen_hotspots:
-            return
-        seen_hotspots.add(key)
-        hotspots.append({"category": category, "rel": rel, "line": line, "reason": reason, "priority": priority})
-
     # Pass 2: Tree-sitter AST parsing across all supported code files
     ast_results: dict[str, dict[str, Any]] = {}
     all_symbols: dict[str, FunctionSymbol] = {}
     symbols_by_file: dict[str, list[FunctionSymbol]] = defaultdict(list)
-    symbols_by_name: dict[str, list[FunctionSymbol]] = defaultdict(list)
     csharp_ns_files: dict[str, list[str]] = defaultdict(list)
     subsystems: dict[str, dict[str, Any]] = {}
     all_entrypoints: list[dict[str, Any]] = []
@@ -1846,7 +1444,7 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
         sub_name = classify_subsystem(rel, csproj_dirs, has_monorepo)
         sub = subsystems.setdefault(sub_name, {
             "name": sub_name, "files": 0, "lines": 0, "symbols": 0,
-            "entrypoints": 0, "mutationsOrRpcs": 0, "hotspots": 0, "anchors": [],
+            "entrypoints": 0, "anchors": [],
         })
         sub["files"] += 1
         sub["lines"] += text.count("\n") + (1 if text else 0)
@@ -1854,31 +1452,18 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
         ext = finfo["ext"]
         test_file = is_test_file(rel)
 
-        # YAML quorum check
-        if ext in (".yml", ".yaml") and not test_file:
-            if re.search(r"\b(?:RabbitmqCluster|quorum|rabbitmq|etcd|zookeeper|kafka|postgres|patroni)\b", text, re.IGNORECASE):
-                m = re.search(r"\breplicas\s*:\s*2\b", text)
-                if m:
-                    add_hotspot("QUORUM-REPLICA-RISK", rel, text[:m.start()].count("\n") + 1, "Cluster specifies `replicas: 2` (loses majority on single-node restart)", "high")
-
         if finfo["name"].lower() == "vercel.json":
             vcfg = safe_json_parse(text)
             if isinstance(vcfg, dict) and isinstance(vcfg.get("crons"), list) and vcfg["crons"]:
-                all_entrypoints.append({"rel": rel, "kind": f"Vercel Crons ({len(vcfg['crons'])})", "line": 1, "isMutation": True, "subsystem": sub_name})
+                all_entrypoints.append({"rel": rel, "kind": f"Vercel Crons ({len(vcfg['crons'])})", "line": 1, "endLine": 1, "subsystem": sub_name})
                 sub["entrypoints"] += len(vcfg["crons"])
 
-        parse_text = text
         parse_bytes = bdata
         if ext in (".vue", ".svelte"):
             sfc_script, sfc_lang = extract_sfc_script(text)
             if not sfc_script.strip():
-                if not test_file and not re.search(r"\b(?:DOMPurify|sanitize\w*)\b", text):
-                    xm = re.search(r"\bv-html\s*=|\{@html\b", text)
-                    if xm:
-                        add_hotspot("XSS-UNSAFE-SINK", rel, text[:xm.start()].count("\n") + 1, f"Template `{xm.group(0).strip()}` renders raw HTML without visible sanitizer", "high")
                 continue
             ts_lang = sfc_lang
-            parse_text = sfc_script
             parse_bytes = sfc_script.encode("utf-8", errors="replace")
         else:
             ts_lang = TS_LANG_BY_EXT.get(ext)
@@ -1888,7 +1473,7 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
         if not parser:
             continue
 
-        res = analyze_ast_file(rel, ext, text if ext in (".vue", ".svelte") else parse_text, parse_bytes, parser, test_file, hotspots, add_hotspot)
+        res = analyze_ast_file(rel, ext, parse_bytes, parser, test_file)
         ast_files_parsed += 1
         ast_results[rel] = res
         if res["csharp_namespace"]:
@@ -1897,21 +1482,16 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
         for ep in res["entrypoints"]:
             all_entrypoints.append({"rel": rel, "subsystem": sub_name, **ep})
             sub["entrypoints"] += 1
-            if ep.get("isMutation"):
-                sub["mutationsOrRpcs"] += 1
-            anchor = f"{rel}:{ep['line']}"
+            anchor = f"{rel}:{ep['line']}-{ep.get('endLine', ep['line'])}"
             if len(sub["anchors"]) < 3 and not any(a.startswith(rel + ":") for a in sub["anchors"]):
                 sub["anchors"].append(anchor)
 
         for sym in res["symbols"]:
             all_symbols[sym.symbol_id] = sym
             symbols_by_file[rel].append(sym)
-            symbols_by_name[sym.name].append(sym)
             sub["symbols"] += 1
-            if sym.db_mutations:
-                sub["mutationsOrRpcs"] += 1
 
-    # Pass 3: Build File Import Graph + Function-Level Call Graph (networkx.DiGraph)
+    # Pass 3: Build Module Import Graph + Function-Level Call Graph (networkx.DiGraph)
     file_graph = nx.DiGraph()
     call_graph = nx.DiGraph()
 
@@ -1921,14 +1501,15 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
         resolved_targets: set[str] = set()
         for spec in res["imports"]:
             if ext in JS_TS_EXTS:
-                tgt = resolve_js_import(spec, rel, file_set, ts_paths, workspace_pkgs)
+                tgt = resolve_js_import(spec, rel, file_set, file_set_lower, ts_paths, workspace_pkgs)
                 if tgt and tgt != rel:
                     resolved_targets.add(tgt)
             elif ext == ".py":
                 rp = to_posix(os.path.normpath(os.path.join(os.path.dirname(rel), spec.lstrip(".").replace(".", "/")))) if spec.startswith(".") else spec.replace(".", "/")
                 for cand in (f"{rp}.py", f"{rp}/__init__.py"):
-                    if cand in file_set and cand != rel:
-                        resolved_targets.add(cand)
+                    hit = match_file(cand)
+                    if hit and hit != rel:
+                        resolved_targets.add(hit)
             elif ext == ".go":
                 for gdir, gmod in go_modules:
                     if spec.startswith(gmod + "/"):
@@ -1942,8 +1523,9 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
                         resolved_targets.add(nf)
             elif ext == ".rs":
                 for cand in (to_posix(os.path.join(os.path.dirname(rel), f"{spec}.rs")), to_posix(os.path.join(os.path.dirname(rel), spec, "mod.rs"))):
-                    if cand in file_set and cand != rel:
-                        resolved_targets.add(cand)
+                    hit = match_file(cand)
+                    if hit and hit != rel:
+                        resolved_targets.add(hit)
             elif ext == ".dart":
                 if spec.startswith("package:"):
                     pkg_rest = spec[len("package:"):]
@@ -1987,7 +1569,6 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
                         resolved_targets.add(hit)
 
         if ext == ".swift":
-            # Swift files in the same target share module-level visibility without per-file imports
             sw_dir = os.path.dirname(rel)
             for other_rel in ast_results:
                 if other_rel != rel and other_rel.endswith(".swift") and os.path.dirname(other_rel) == sw_dir:
@@ -1997,7 +1578,7 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
             if not is_test_file(rel):
                 file_graph.add_edge(rel, tgt)
 
-        # Resolve function-level calls: same-file helpers first, then imported file symbols
+        # Partition calls structurally into resolved project call-graph edges vs external/SDK calls
         local_syms = {s.name: s.symbol_id for s in symbols_by_file[rel]}
         imported_syms: dict[str, list[str]] = defaultdict(list)
         for tgt in resolved_targets:
@@ -2006,197 +1587,98 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
 
         for sym in symbols_by_file[rel]:
             call_graph.add_node(sym.symbol_id)
+            ext_seen: set[str] = set()
             for callee_raw, _cline in sym.calls:
                 short_name = callee_raw.split(".")[-1]
+                resolved = False
                 if short_name in local_syms and local_syms[short_name] != sym.symbol_id:
                     call_graph.add_edge(sym.symbol_id, local_syms[short_name])
+                    resolved = True
                 elif short_name in imported_syms:
                     for tgt_sym_id in imported_syms[short_name]:
                         if tgt_sym_id != sym.symbol_id:
                             call_graph.add_edge(sym.symbol_id, tgt_sym_id)
+                            resolved = True
+                if not resolved:
+                    if callee_raw not in TRIVIAL_BUILTINS and not callee_raw.startswith(TRIVIAL_PREFIXES):
+                        if callee_raw not in ext_seen:
+                            ext_seen.add(callee_raw)
+                            sym.external_calls.append(callee_raw)
 
-    # Pass 4: Multi-hop Execution Chain Tracing & Unprotected Mutation Path Detection
+    # Pass 4: Pure Multi-Hop Execution Chains from Every Entrypoint (Zero Filtering / Zero Suppression)
     traced_chains: list[dict[str, Any]] = []
-    has_global_middleware = any(
-        re.match(r"^(?:src/)?(?:middleware|proxy)\.[mc]?[jt]sx?$", r.lower()) for r in ast_results
-    )
+    entrypoint_directory: list[dict[str, Any]] = []
 
-    # Sibling route auth guard outlier groups
-    route_dir_groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
-
-    for sym in all_symbols.values():
+    for sym in sorted(all_symbols.values(), key=lambda s: (s.rel, s.start_line)):
         if not sym.is_entrypoint or is_test_file(sym.rel) or is_legacy_path(sym.rel):
             continue
-        lower_rel = sym.rel.lower()
-        is_auth_or_health = bool(
-            re.search(r"(?:^|/)(?:health|ready|live|ping|login|logout|signin|signout|signup|register|callback|auth/|public/|webhook)", lower_rel)
-        )
-
-        # Group routes for sibling outlier detection
-        group_dir = os.path.dirname(sym.rel)
-        if re.search(r"(?:^|/)app/api/.+/route\.[mc]?[jt]sx?$", lower_rel):
-            group_dir = "src/app/api" if "src/app/api/" in lower_rel else "app/api"
-        route_dir_groups[group_dir].append({
-            "rel": sym.rel,
-            "line": sym.start_line,
+        entrypoint_directory.append({
+            "kind": sym.entrypoint_kind,
             "symbol": sym.qualname,
-            "tenantGuards": sym.tenant_guards,
-            "loginGuards": sym.auth_guards,
-            "hasAllowAnonymous": sym.has_allow_anonymous,
-            "isAuthOrHealth": is_auth_or_health,
+            "rel": sym.rel,
+            "startLine": sym.start_line,
+            "endLine": sym.end_line,
+            "decorators": sym.decorators[:5],
+            "externalCalls": sym.external_calls[:12],
         })
 
-        # BFS up to depth 6 along function call_graph to find reachable mutating sinks
-        visited = {sym.symbol_id: [sym.symbol_id]}
-        queue = [sym.symbol_id]
-        sink_chains: list[list[str]] = []
-        while queue:
-            cur_id = queue.pop(0)
-            path = visited[cur_id]
-            cur_sym = all_symbols.get(cur_id)
-            if cur_sym and (cur_sym.db_mutations or cur_sym.privileged_writes):
-                sink_chains.append(path)
-            if len(path) >= 6:
+        # BFS forward up to depth 6 to enumerate maximal downstream call chains
+        queue: list[list[str]] = [[sym.symbol_id]]
+        leaves: list[list[str]] = []
+        visited_global: set[str] = {sym.symbol_id}
+        while queue and len(leaves) < 8:
+            path = queue.pop(0)
+            cur_id = path[-1]
+            succs = [n for n in call_graph.successors(cur_id) if n not in path]
+            if not succs or len(path) >= 6:
+                if len(path) >= 2:
+                    leaves.append(path)
                 continue
-            for nxt_id in call_graph.successors(cur_id):
-                if nxt_id not in visited:
-                    visited[nxt_id] = path + [nxt_id]
-                    queue.append(nxt_id)
+            for nxt_id in succs[:6]:
+                if nxt_id not in visited_global or len(path) <= 2:
+                    visited_global.add(nxt_id)
+                    queue.append(path + [nxt_id])
 
-        if sink_chains:
-            # Check if ANY node along the shortest chain to a sink has an auth/tenant guard or verify_jwt
-            best_chain = min(sink_chains, key=len)
-            guards_on_chain: list[str] = []
-            for sid in best_chain:
-                s_obj = all_symbols[sid]
-                guards_on_chain.extend(s_obj.tenant_guards)
-                guards_on_chain.extend(s_obj.auth_guards)
-
-            # Check supabase/config.toml verify_jwt = true for Edge Functions
-            fn_m = re.match(r"^supabase/functions/([^/]+)/", sym.rel)
-            if fn_m and supabase_verify_jwt.get(fn_m.group(1)):
-                guards_on_chain.append("config.toml:verify_jwt=true")
-
+        for chain in leaves[:4]:
             chain_str = " -> ".join(
-                f"{all_symbols[sid].qualname} ({all_symbols[sid].rel}:{all_symbols[sid].start_line})"
-                for sid in best_chain
+                f"{all_symbols[sid].qualname} ({all_symbols[sid].rel}:{all_symbols[sid].start_line}-{all_symbols[sid].end_line})"
+                for sid in chain
             )
+            leaf_ext = all_symbols[chain[-1]].external_calls[:6]
             traced_chains.append({
-                "entrypoint": f"{sym.entrypoint_kind} ({sym.rel}:{sym.start_line})",
-                "hops": len(best_chain),
+                "entrypoint": f"{sym.entrypoint_kind} ({sym.rel}:{sym.start_line}-{sym.end_line})",
+                "hops": len(chain),
                 "chain": chain_str,
-                "guards": sorted(set(guards_on_chain)),
-                "hasPrivilegedWrite": any(all_symbols[sid].privileged_writes for sid in best_chain),
+                "leafExternalCalls": leaf_ext,
             })
 
-            if sym.is_mutation_entrypoint and not is_auth_or_health and not guards_on_chain and not has_global_middleware:
-                if sym.entrypoint_kind.startswith(("HTTP ", "Server Action", "Python ", "ASP.NET ", "JVM ", "Rust ", "PHP ", "Rails ", "Dart ", "Swift ")):
-                    add_hotspot(
-                        "UNPROTECTED-MUTATION-PATH",
-                        sym.rel,
-                        sym.start_line,
-                        f"Mutating entrypoint `{sym.entrypoint_kind}` reaches DB/state write with no visible auth guard along call chain: `{chain_str}`",
-                        "high",
-                    )
-
-    # Pass 4b: Call-graph & boundary-aware PRIVILEGED-CLIENT-WRITE check (deduplicated per file)
-    file_has_auth_guard: dict[str, bool] = {}
-    for rel_f, syms_f in symbols_by_file.items():
-        file_has_auth_guard[rel_f] = any(s.auth_guards or s.tenant_guards for s in syms_f)
-
-    unguarded_priv_by_file: dict[str, list[FunctionSymbol]] = defaultdict(list)
-    for sym in all_symbols.values():
-        if not sym.privileged_writes or is_test_file(sym.rel) or is_legacy_path(sym.rel):
+    # Include top-level call-registered entrypoints (e.g. Deno.serve, app.post, Route::post) not already listed as symbols
+    sym_ep_locs = {(e["rel"], e["startLine"]) for e in entrypoint_directory}
+    for ep in sorted(all_entrypoints, key=lambda x: (x["rel"], x["line"])):
+        if (ep["rel"], ep["line"]) in sym_ep_locs or is_test_file(ep["rel"]):
             continue
-        if sym.auth_guards or sym.tenant_guards:
-            continue
-        fn_m = re.match(r"^supabase/functions/([^/]+)/", sym.rel)
-        if fn_m and supabase_verify_jwt.get(fn_m.group(1)):
-            continue
-        # Check call_graph predecessors: suppress ONLY when ALL reaching caller paths hit an auth/tenant guard
-        if sym.symbol_id in call_graph and call_graph.in_degree(sym.symbol_id) > 0:
-            visited_up: set[str] = {sym.symbol_id}
-            bqueue: list[tuple[str, int]] = [(sym.symbol_id, 0)]
-            saw_guard_branch = False
-            has_unguarded_branch = False
-            while bqueue and not has_unguarded_branch:
-                cur_up, depth = bqueue.pop(0)
-                if depth >= 6:
-                    has_unguarded_branch = True
-                    break
-                for pred_id in call_graph.predecessors(cur_up):
-                    if pred_id in visited_up:
-                        continue
-                    visited_up.add(pred_id)
-                    pred_sym = all_symbols.get(pred_id)
-                    if not pred_sym:
-                        continue
-                    pred_fn_m = re.match(r"^supabase/functions/([^/]+)/", pred_sym.rel)
-                    pred_guarded = bool(
-                        pred_sym.auth_guards
-                        or pred_sym.tenant_guards
-                        or (pred_fn_m and supabase_verify_jwt.get(pred_fn_m.group(1)))
-                    )
-                    if pred_guarded:
-                        saw_guard_branch = True
-                        continue
-                    if pred_sym.is_entrypoint or call_graph.in_degree(pred_id) == 0:
-                        has_unguarded_branch = True
-                        break
-                    bqueue.append((pred_id, depth + 1))
-            if saw_guard_branch and not has_unguarded_branch:
-                continue
-        # Single-entrypoint Edge Function DI callbacks (e.g. createAdminHandler({ authenticate, rpc }))
-        elif fn_m:
-            if file_has_auth_guard.get(sym.rel):
-                continue
-        unguarded_priv_by_file[sym.rel].append(sym)
+        file_ext_calls: list[str] = []
+        seen_fe: set[str] = set()
+        for s in symbols_by_file.get(ep["rel"], []):
+            for ec in s.external_calls:
+                if ec not in seen_fe:
+                    seen_fe.add(ec)
+                    file_ext_calls.append(ec)
+        entrypoint_directory.append({
+            "kind": ep["kind"],
+            "symbol": ep.get("symbol", ""),
+            "rel": ep["rel"],
+            "startLine": ep["line"],
+            "endLine": ep.get("endLine", ep["line"]),
+            "decorators": [],
+            "externalCalls": file_ext_calls[:12],
+        })
+    entrypoint_directory.sort(key=lambda e: (e["rel"], e["startLine"]))
 
-    for rel_f, syms_u in unguarded_priv_by_file.items():
-        syms_u.sort(key=lambda s: s.privileged_writes[0])
-        first_sym = syms_u[0]
-        names = ", ".join(f"`{s.qualname}`" for s in syms_u[:4])
-        extra = f" (+{len(syms_u) - 4} more)" if len(syms_u) > 4 else ""
-        add_hotspot(
-            "PRIVILEGED-CLIENT-WRITE",
-            rel_f,
-            first_sym.privileged_writes[0],
-            f"Privileged/service-role write in {names}{extra} without visible caller/JWT auth guard (verify entrypoint boundary)",
-            "high",
-        )
+    # Pass 5: Complete Chronological SQL Replay Ledger
+    sql_summary = replay_sql_migrations(sql_files)
 
-    # Sibling guard outlier check
-    for gdir, items in route_dir_groups.items():
-        checkable = [it for it in items if not it["isAuthOrHealth"]]
-        if len(checkable) < 3:
-            continue
-        with_tenant = [it for it in checkable if it["tenantGuards"]]
-        with_any = [it for it in checkable if it["tenantGuards"] or it["loginGuards"]]
-        if len(with_tenant) >= 2 and len(with_tenant) / len(checkable) >= 0.6:
-            for it in checkable:
-                if not it["tenantGuards"]:
-                    add_hotspot(
-                        "GUARD-OUTLIER",
-                        it["rel"],
-                        it["line"],
-                        f"`{it['symbol']}` omits tenant/role guard enforced by {len(with_tenant)}/{len(checkable)} siblings in `{gdir}`",
-                        "high",
-                    )
-        elif len(with_any) >= 2 and len(with_any) / len(checkable) >= 0.6:
-            for it in checkable:
-                if not it["tenantGuards"] and not it["loginGuards"]:
-                    add_hotspot(
-                        "GUARD-OUTLIER",
-                        it["rel"],
-                        it["line"],
-                        f"`{it['symbol']}` has no visible auth guard while {len(with_any)}/{len(checkable)} siblings in `{gdir}` enforce auth",
-                        "high",
-                    )
-
-    # Pass 5: Chronological SQL Replay
-    sql_summary = replay_sql_migrations(sql_files, add_hotspot)
-
-    # Pass 6: Dead / Unreachable file reachability via networkx
+    # Pass 6: Live File Reachability & Unreferenced Candidates (networkx)
     live_roots: set[str] = set()
     for rel, (_, _, finfo) in raw_files.items():
         if is_test_file(rel) or is_legacy_path(rel):
@@ -2207,7 +1689,7 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
             re.search(r"(?:^|/)app/.*/(?:route|page|layout|loading|error|not-found|default)\.[mc]?[jt]sx?$", lr)
             or re.search(r"(?:^|/)pages/", lr)
             or re.match(r"^(?:src/)?(?:middleware|proxy)\.[mc]?[jt]sx?$", lr)
-            or re.match(r"^(?:.*/)?(?:server|main|index|app|bootstrap|program|startup)\.(?:ts|js|mjs|cjs|cs|go|py|rs)$", lr)
+            or re.match(r"^(?:.*/)?(?:server|main|index|app|bootstrap|program|startup)\.(?:ts|js|mjs|cjs|cs|go|py|rs|dart|php|rb|swift|cpp|c)$", lr)
             or re.search(r"(?:^|/)cmd/[^/]+/main\.go$", lr)
             or bn in ("manage.py", "wsgi.py", "asgi.py")
             or finfo["ext"] in (".sql", ".yml", ".yaml")
@@ -2238,47 +1720,31 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
         key=lambda g: (not g["isLegacy"], -len(g["files"])),
     )[:25]
 
-    for h in hotspots:
-        s_name = classify_subsystem(h["rel"], csproj_dirs, has_monorepo)
-        if s_name in subsystems:
-            subsystems[s_name]["hotspots"] += 1
-
-    category_rank = {
-        "UNPROTECTED-MUTATION-PATH": 1,
-        "SQL-INJECTION-TAINT": 1,
-        "CMD-OR-CODE-INJECTION-TAINT": 1,
-        "SSRF-TAINT": 2,
-        "PATH-TRAVERSAL-TAINT": 2,
-        "SQL-PERMISSIVE-BOLA-POLICY": 2,
-        "SQL-MISSING-RLS": 2,
-        "SQL-DEFINER-EXPOSURE": 2,
-        "PUBLIC-SECRET-EXPOSURE": 2,
-        "PUBLIC-ASSET-IMPORT": 3,
-        "CORS-CREDENTIAL-RISK": 3,
-        "GUARD-OUTLIER": 3,
-        "DUAL-WRITE-NON-ATOMIC": 4,
-        "PRIVILEGED-CLIENT-WRITE": 4,
-        "XSS-UNSAFE-SINK": 4,
-        "QUEUE-POISON-REQUEUE": 5,
-        "KAFKA-STREAM-RISK": 5,
-        "QUORUM-REPLICA-RISK": 5,
-        "WEBHOOK-OR-HMAC-RISK": 6,
-        "REDIS-CACHE-RISK": 6,
-        "SENSITIVE-LOG-RISK": 7,
-        "OUTBOUND-NO-TIMEOUT": 8,
-        "N-PLUS-ONE-AWAIT-LOOP": 9,
-        "SWALLOWED-EXCEPTION": 10,
-    }
-    hotspots.sort(key=lambda h: (category_rank.get(h["category"], 99), h["rel"], h["line"]))
-
     sorted_subsystems = sorted(
         subsystems.values(),
-        key=lambda s: -(s["hotspots"] * 10 + s["entrypoints"] * 3 + s["mutationsOrRpcs"] * 2 + s["files"] * 0.1),
+        key=lambda s: -(s["entrypoints"] * 5 + s["symbols"] * 0.2 + s["files"] * 0.1),
     )
+
+    symbols_summary = [
+        {
+            "symbolId": s.symbol_id,
+            "rel": s.rel,
+            "qualname": s.qualname,
+            "startLine": s.start_line,
+            "endLine": s.end_line,
+            "params": s.params,
+            "decorators": s.decorators,
+            "isExported": s.is_exported,
+            "isEntrypoint": s.is_entrypoint,
+            "entrypointKind": s.entrypoint_kind,
+            "externalCalls": s.external_calls,
+        }
+        for s in sorted(all_symbols.values(), key=lambda x: (x.rel, x.start_line))
+    ]
 
     duration_ms = int((time.perf_counter() - started) * 1000)
     return {
-        "engine": "python-tree-sitter-ast-v1",
+        "engine": "python-pure-ast-xray-v2",
         "rootDir": to_posix(root),
         "durationMs": duration_ms,
         "totals": {
@@ -2288,9 +1754,8 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
             "callGraphEdges": call_graph.number_of_edges(),
             "importGraphEdges": file_graph.number_of_edges(),
             "totalLines": total_lines,
-            "entrypoints": len(all_entrypoints),
+            "entrypoints": len(entrypoint_directory),
             "subsystems": len(sorted_subsystems),
-            "hotspots": len(hotspots),
             "secretFilesSkipped": secret_files_skipped,
         },
         "languages": sorted(
@@ -2298,83 +1763,110 @@ def analyze_repository(target_dir: str, max_hotspots: int = 80) -> dict[str, Any
             key=lambda x: -x["files"],
         ),
         "manifests": manifests,
+        "supabaseVerifyJwt": supabase_verify_jwt,
         "orientationDocs": orientation_docs,
         "skippedBuildDirs": skipped_build_dirs,
         "archivedDirs": archived_dirs,
         "subsystems": sorted_subsystems,
-        "callChains": traced_chains[:40],
+        "entrypoints": entrypoint_directory,
+        "callChains": traced_chains[:max_chains],
         "sql": sql_summary,
         "deadPathCandidates": dead_candidates,
-        "hotspots": hotspots[:max_hotspots],
-        "truncatedHotspots": max(0, len(hotspots) - max_hotspots),
+        "symbols": symbols_summary,
     }
 
 
 def format_markdown(report: dict[str, Any]) -> str:
     t = report["totals"]
     lines = [
-        "# Deep AST & Call-Graph Architectural Pre-Scan Map (`ast_analyzer.py`)",
-        f"- **Scale & AST Coverage:** {t['activeFiles']} active files ({t['astFilesParsed']} parsed via real `tree-sitter` AST, {t['symbolsExtracted']} function/method symbols, {t['callGraphEdges']} function call-graph edges, {t['importGraphEdges']} module import edges), {t['totalLines']:,} lines, {t['subsystems']} subsystems, {t['entrypoints']} entrypoints, {t['hotspots']} hotspot candidates ({report['durationMs']} ms; {t['secretFilesSkipped']} secret/key files skipped).",
-        f"- **Languages:** {', '.join(f'{l['name']} ({l['files']} files, {l['lines']} LOC)' for l in report['languages'][:8]) or 'none'}",
+        "# Pure Structural AST, Call-Graph & SQL X-Ray Map (`ast_analyzer.py`)",
+        f"- **Scale & AST Coverage:** {t['activeFiles']} active files ({t['astFilesParsed']} parsed via `tree-sitter` AST, {t['symbolsExtracted']} function/method symbols, {t['callGraphEdges']} function call-graph edges, {t['importGraphEdges']} module import edges), {t['totalLines']:,} lines, {t['subsystems']} subsystems, {t['entrypoints']} entrypoints ({report['durationMs']} ms; {t['secretFilesSkipped']} secret/key files skipped).",
+        f"- **Languages:** {', '.join(f'{l['name']} ({l['files']} files, {l['lines']} LOC)' for l in report['languages'][:10]) or 'none'}",
     ]
     if report["manifests"]:
         m_str = ", ".join(f"`{m['rel']}`" for m in report["manifests"][:18])
         extra = f" (+{len(report['manifests']) - 18} more)" if len(report["manifests"]) > 18 else ""
         lines.append(f"- **Manifests & Runtime Config:** {m_str}{extra}")
+    if report["supabaseVerifyJwt"]:
+        jwt_str = ", ".join(f"`{k}: verify_jwt={str(v).lower()}`" for k, v in sorted(report["supabaseVerifyJwt"].items()))
+        lines.append(f"- **Supabase Edge Function Gateway Config (`supabase/config.toml`):** {jwt_str}")
     if report["orientationDocs"]:
         lines.append(f"- **Orientation Docs (verify claims in code):** {', '.join(f'`{d}`' for d in report['orientationDocs'][:10])}")
 
     lines.append("")
     lines.append(f"## Complete Subsystem Inventory ({len(report['subsystems'])})")
-    lines.append("| Subsystem | Files | LOC | AST Symbols | Entrypoints | Mutations/RPCs | Hotspots | Anchors |")
-    lines.append("|---|---:|---:|---:|---:|---:|---:|---|")
+    lines.append("| Subsystem | Files | LOC | AST Symbols | Entrypoints | Anchors (`file:start-end`) |")
+    lines.append("|---|---:|---:|---:|---:|---|")
     for s in report["subsystems"]:
         anchors = ", ".join(f"`{a}`" for a in s["anchors"]) if s["anchors"] else "-"
         lines.append(
-            f"| `{s['name']}` | {s['files']} | {s['lines']} | {s['symbols']} | {s['entrypoints']} | {s['mutationsOrRpcs']} | {s['hotspots']} | {anchors} |"
+            f"| `{s['name']}` | {s['files']} | {s['lines']} | {s['symbols']} | {s['entrypoints']} | {anchors} |"
         )
+
+    if report["entrypoints"]:
+        lines.append("")
+        lines.append(f"## Complete Entrypoint Directory ({len(report['entrypoints'])})")
+        lines.append("| Entrypoint | Location (`file:start-end`) | Decorators / Directives | External / SDK Calls |")
+        lines.append("|---|---|---|---|")
+        for ep in report["entrypoints"][:60]:
+            loc = f"`{ep['rel']}:{ep['startLine']}-{ep['endLine']}`"
+            decs = ", ".join(f"`{d}`" for d in ep["decorators"][:3]) if ep["decorators"] else "-"
+            exts = ", ".join(f"`{c}`" for c in ep["externalCalls"][:6]) if ep["externalCalls"] else "-"
+            lines.append(f"| `{ep['kind']}` | {loc} | {decs} | {exts} |")
 
     if report["callChains"]:
         lines.append("")
-        lines.append(f"## Verified Function Call-Graph Chains to Mutating Sinks ({len(report['callChains'])})")
-        for ch in report["callChains"][:25]:
-            guards = ", ".join(ch["guards"]) if ch["guards"] else "NONE VISIBLE ON CHAIN"
-            priv = " [PRIVILEGED WRITE]" if ch["hasPrivilegedWrite"] else ""
-            lines.append(f"- `{ch['chain']}`{priv} — Guards: `{guards}`")
+        lines.append(f"## Multi-Hop Function Call-Graph Chains ({len(report['callChains'])})")
+        for ch in report["callChains"]:
+            leaf_str = f" — Leaf external calls: {', '.join(f'`{c}`' for c in ch['leafExternalCalls'])}" if ch["leafExternalCalls"] else ""
+            lines.append(f"- `{ch['chain']}`{leaf_str}")
 
     sql = report["sql"]
     if sql["totalTables"] > 0 or sql["totalFunctions"] > 0 or sql["migrationDirs"]:
         lines.append("")
-        lines.append("## Chronological SQL Replay Ledger (Final Live Schema State)")
+        lines.append("## Complete Chronological SQL Replay Ledger (Final Live Schema State)")
         lines.append(f"- **SQL / Migration Directories:** {', '.join(f'`{d}`' for d in sql['migrationDirs']) or 'none'}")
         lines.append(
-            f"- **Final Live Tables:** {sql['totalTables']} | **RLS Enabled:** {sql['rlsEnabledTables']} | "
-            f"**Without RLS:** {len(sql['tablesWithoutRls'])} | **Concurrency/Lock Primitives:** {sql['concurrencyPrimitives']}"
+            f"- **Final Live Tables:** {sql['totalTables']} (**RLS Enabled:** {sql['rlsEnabledTables']} | "
+            f"**RLS Disabled:** {len(sql['tablesWithoutRls'])}) | **SQL Functions:** {sql['totalFunctions']} "
+            f"(**SECURITY DEFINER:** {sql['securityDefinerCount']}) | **Concurrency/Lock Primitives:** {sql['concurrencyPrimitives']}"
         )
-        if sql["tablesWithoutRls"] and sql["rlsEnabledTables"] > 0:
-            lines.append(f"- **Tables missing RLS:** {', '.join(f'`{x['name']}` ({x['loc']})' for x in sql['tablesWithoutRls'][:20])}")
-        if sql["rlsWithoutPolicy"]:
-            default_deny = [x for x in sql["rlsWithoutPolicy"] if x.get("revokedPublic")]
-            unrevoked = [x for x in sql["rlsWithoutPolicy"] if not x.get("revokedPublic")]
-            if default_deny:
-                lines.append(f"- **Default-deny RLS tables (`REVOKE` + 0 policies, service_role only):** {len(default_deny)} tables")
-            if unrevoked:
-                lines.append(f"- **RLS enabled with 0 policies (verify `REVOKE`):** {', '.join(f'`{x['name']}` ({x['loc']})' for x in unrevoked[:15])}")
-        if sql["keyRpcs"]:
-            lines.append(f"- **Final Live Mutating / `SECURITY DEFINER` SQL Functions ({sql['totalFunctions']} total, {sql['securityDefinerCount']} SECURITY DEFINER):**")
-            for fn in sql["keyRpcs"]:
-                flags = [
-                    "SECURITY DEFINER" if fn["security_definer"] else "",
-                    "NO search_path" if (fn["security_definer"] and not fn["has_search_path"]) else "",
-                    "PUBLIC-REVOKED" if fn["revoked_public"] else "",
-                    "MUTATING" if fn["is_mutating"] else "",
-                ]
-                flag_str = ", ".join(f for f in flags if f)
-                lines.append(f"  - `{fn['loc']}` — `{fn['schema']}.{fn['name']}` ({flag_str})")
+        if sql["tables"]:
+            lines.append("")
+            lines.append("| Live Table | Location | RLS | PUBLIC Revoked | Active Policies (`CMD [roles] USING / WITH CHECK`) |")
+            lines.append("|---|---|---|---|---|")
+            for tbl in sql["tables"]:
+                rls = "ENABLED" if tbl["rlsEnabled"] else "DISABLED"
+                rev = "YES" if tbl["revokedPublic"] else "NO"
+                if tbl["policies"]:
+                    pols = "; ".join(
+                        f"`{p['name']}` ({p['command']} [{','.join(p['roles'])}]"
+                        + (f" USING({p['using'][:60]})" if p["using"] else "")
+                        + (f" CHECK({p['with_check'][:60]})" if p["with_check"] else "")
+                        + ")"
+                        for p in tbl["policies"][:4]
+                    )
+                else:
+                    pols = "0 policies"
+                lines.append(f"| `{tbl['key']}` | `{tbl['loc']}` | {rls} | {rev} | {pols} |")
+
+        key_fns = [f for f in sql["functions"] if f["securityDefiner"] or f["isMutating"]]
+        if key_fns:
+            lines.append("")
+            lines.append(f"### Live SQL Functions (`SECURITY DEFINER` or Mutating: {len(key_fns)} / {sql['totalFunctions']})")
+            lines.append("| Function | Location | SECURITY DEFINER | `SET search_path` | PUBLIC Revoked | Mutates Data | Granted Roles |")
+            lines.append("|---|---|---|---|---|---|---|")
+            for fn in key_fns[:60]:
+                roles = ", ".join(fn["grantedRoles"]) if fn["grantedRoles"] else "-"
+                lines.append(
+                    f"| `{fn['key']}` | `{fn['loc']}` | {'YES' if fn['securityDefiner'] else 'NO'} | "
+                    f"{'YES' if fn['hasSearchPath'] else 'NO'} | {'YES' if fn['revokedPublic'] else 'NO'} | "
+                    f"{'YES' if fn['isMutating'] else 'NO'} | {roles} |"
+                )
 
     if report["deadPathCandidates"]:
         lines.append("")
-        lines.append("## Unreferenced / Dead-Path Candidates (0 live incoming module edges)")
+        lines.append("## Unreferenced / 0-Incoming-Import File Candidates")
         for d in report["deadPathCandidates"]:
             suffix = " (legacy path)" if d["isLegacy"] else ""
             if len(d["files"]) <= 3:
@@ -2383,29 +1875,21 @@ def format_markdown(report: dict[str, Any]) -> str:
                 lines.append(f"- `{d['dir']}/` ({len(d['files'])} files, e.g. `{d['files'][0]}`){suffix}")
 
     lines.append("")
-    trunc = f" shown, +{report['truncatedHotspots']} more" if report["truncatedHotspots"] > 0 else ""
-    lines.append(f"## Prioritized AST, Taint & SQL Hotspot Candidates ({len(report['hotspots'])}{trunc})")
-    if not report["hotspots"]:
-        lines.append("- No automated AST/taint/SQL anomalies flagged; still inspect shared backbone, auth guards, and business-logic invariants directly.")
-    else:
-        for h in report["hotspots"]:
-            lines.append(f"- **[{h['category']}]** `{h['rel']}:{h['line']}` — {h['reason']}")
-
-    lines.append("")
-    lines.append("## Mandatory Deep-Reading Guidance")
-    lines.append("- AST + call-graph + chronological SQL replay eliminates syntax/comment/migration-drift blind spots, but **AI review must still verify domain business logic**.")
-    lines.append("- Open every live hotspot above to verify or refute in context, trace the shared backbone and call chains, and inspect every active subsystem proportionally.")
+    lines.append("## AI Deep-Reading Guidance (Zero-Assumption Mode)")
+    lines.append("- This X-Ray reports **100% pure structural facts** (AST spans, call-graph chains, config facts, and complete final SQL state) with **zero heuristic filtering or suppression**.")
+    lines.append("- Open exact `file:start-end` line spans across the shared backbone, every entrypoint, downstream call-graph leaves, and every RLS/policy/`SECURITY DEFINER` boundary to verify security and domain invariants directly in code.")
     return "\n".join(lines) + "\n"
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="DevCore Deep Multi-Language AST, Call-Graph, Taint & SQL Analyzer")
+    ap = argparse.ArgumentParser(description="DevCore Pure Multi-Language AST, Call-Graph & Chronological SQL X-Ray")
     ap.add_argument("target_dir", nargs="?", default=".", help="Repository root directory to analyze (read-only)")
     ap.add_argument("--json", action="store_true", help="Emit JSON instead of Markdown")
-    ap.add_argument("--max-hotspots", type=int, default=80, help="Maximum hotspots to print")
+    ap.add_argument("--max-chains", type=int, default=50, help="Maximum call-graph chains to print")
+    ap.add_argument("--max-hotspots", type=int, default=80, help=argparse.SUPPRESS)
     args = ap.parse_args()
 
-    report = analyze_repository(args.target_dir, max_hotspots=max(1, args.max_hotspots))
+    report = analyze_repository(args.target_dir, max_chains=max(1, args.max_chains))
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
     else:

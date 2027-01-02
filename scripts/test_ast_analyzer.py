@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """
-Unit tests for skills/devcore-architecture/scripts/ast_analyzer.py
+Unit tests for skills/devcore-architecture/scripts/ast_analyzer.py (Pure Structural X-Ray — Option A).
 
 Verifies:
-1. Comment & string-literal immunity (zero false positives from commented-out sinks).
-2. Intra-procedural taint propagation (SSRF-TAINT & SQL-INJECTION-TAINT).
-3. Cross-file networkx call-graph UNPROTECTED-MUTATION-PATH detection (and no false alarm on guarded sibling).
-4. DUAL-WRITE-NON-ATOMIC detection (DB write + external HTTP without transaction/outbox/retry).
-5. Chronological SQL migration replay (later migration fixes earlier table/function -> 0 false alarms;
-   later permissive BOLA policy with raw_user_meta_data -> flagged).
+1. Comment & string-literal immunity (commented-out functions, imports, and calls never pollute AST or graphs).
+2. Exact symbol line spans (`startLine`–`endLine`), class qualification, verbatim decorators, and external calls.
+3. Cross-file `networkx` import graph, multi-hop call-graph chain tracing, and unreferenced/dead-file detection.
+4. Multi-language AST & cross-file import resolution parity (Dart/Flutter, PHP/Laravel, Ruby/Rails, Go, C#,
+   Python, Swift, C++, and Vue `<script setup lang="ts">`).
+5. Complete, unfiltered chronological SQL migration replay ledger (live tables, RLS state, verbatim policies,
+   `SECURITY DEFINER`, `SET search_path`, `REVOKE`/`GRANT`, and `CREATE TEMPORARY TABLE` exclusion).
+6. Zero-suppression guarantee (no hardcoded name exclusions or silent filtering on `notes.delete`,
+   `fetch(input, init)`, `verify_jwt = true` Edge Functions, or `process.env` calls).
 """
 
 from __future__ import annotations
 
-import os
 import sys
 import tempfile
 import unittest
@@ -33,499 +35,263 @@ def write_fixture_files(root: str, files: dict[str, str]) -> None:
         full.write_text(content, encoding="utf-8")
 
 
-class TestAstAnalyzer(unittest.TestCase):
-    def test_1_comment_and_string_literal_immunity(self) -> None:
-        """Fake sinks inside comments or string literals must produce 0 taint/injection hotspots."""
+class TestPureAstXRay(unittest.TestCase):
+    def test_1_comment_and_string_immunity_in_ast_and_calls(self) -> None:
+        """Commented-out imports, functions, and calls must produce 0 phantom symbols or edges."""
         with tempfile.TemporaryDirectory() as tmp:
             write_fixture_files(
                 tmp,
                 {
                     "package.json": '{"name":"fixture-comments"}',
-                    "src/lib/safe.ts": """
-// await fetch(req.body.callbackUrl);
+                    "src/lib/real.ts": """
+// import { ghost } from "./ghost";
 /*
- * const sql = "SELECT * FROM users WHERE id = " + req.query.id;
- * db.query(sql);
- * eval(req.body.code);
- */
-export function describeExamples(): string {
-  const doc1 = "await fetch(req.body.url)";
-  const doc2 = "SELECT * FROM orders WHERE id = " + "123";
-  return doc1 + doc2;
+export function phantomFn() {
+  return db.query("SELECT 1");
+}
+*/
+export function realFn(): string {
+  const txt = "fetch('https://evil.test'); db.delete();";
+  return txt;
 }
 """,
+                    "src/lib/ghost.ts": "export function ghost() { return 1; }\n",
                 },
             )
             report = ast_analyzer.analyze_repository(tmp)
-            categories = {h["category"] for h in report["hotspots"]}
-            self.assertNotIn("SSRF-TAINT", categories)
-            self.assertNotIn("SQL-INJECTION-TAINT", categories)
-            self.assertNotIn("CMD-OR-CODE-INJECTION-TAINT", categories)
+            sym_names = {s["qualname"] for s in report["symbols"]}
+            self.assertIn("realFn", sym_names)
+            self.assertNotIn("phantomFn", sym_names)
+            self.assertEqual(report["totals"]["importGraphEdges"], 0)
+            self.assertEqual(report["totals"]["callGraphEdges"], 0)
 
-    def test_2_intra_procedural_taint_ssrf_and_sqli(self) -> None:
-        """Tainted variables assigned from req.body / req.query and passed into fetch / db.query must be flagged."""
+            real_sym = next(s for s in report["symbols"] if s["qualname"] == "realFn")
+            self.assertEqual(real_sym["externalCalls"], [])
+
+    def test_2_exact_symbol_line_spans_decorators_and_external_calls(self) -> None:
+        """Verifies exact startLine-endLine spans, class qualification, verbatim decorators, and external calls."""
         with tempfile.TemporaryDirectory() as tmp:
             write_fixture_files(
                 tmp,
                 {
-                    "package.json": '{"name":"fixture-taint"}',
-                    "src/app/api/hooks/route.ts": """
-export async function POST(req: any) {
-  const target = req.body.callbackUrl;
-  await fetch(target);
-  const q = "SELECT * FROM users WHERE id = " + req.query.id;
-  await db.query(q);
-  return Response.json({ ok: true });
+                    "Orders.csproj": "<Project />",
+                    "Controllers/OrdersController.cs": """namespace Demo.Controllers;
+public class OrdersController {
+    [HttpPost("/orders")]
+    [Authorize(Roles = "Admin")]
+    public async Task CreateOrder(OrderDto dto) {
+        await _db.SaveChangesAsync();
+        await _http.PostAsync("https://partner.example/ship", content);
+    }
 }
 """,
                 },
             )
             report = ast_analyzer.analyze_repository(tmp)
-            categories = {h["category"] for h in report["hotspots"]}
-            self.assertIn("SSRF-TAINT", categories)
-            self.assertIn("SQL-INJECTION-TAINT", categories)
+            sym = next(s for s in report["symbols"] if s["qualname"] == "OrdersController.CreateOrder")
+            self.assertEqual(sym["startLine"], 3)
+            self.assertEqual(sym["endLine"], 8)
+            self.assertTrue(sym["isEntrypoint"])
+            self.assertIn("ASP.NET POST", sym["entrypointKind"])
+            dec_text = " ".join(sym["decorators"])
+            self.assertIn("[HttpPost", dec_text)
+            self.assertIn("[Authorize", dec_text)
+            self.assertIn("_db.SaveChangesAsync", sym["externalCalls"])
+            self.assertIn("_http.PostAsync", sym["externalCalls"])
 
-    def test_3_cross_file_call_graph_unprotected_mutation_path(self) -> None:
-        """
-        Unprotected POST route calling cross-file service_role write must flag UNPROTECTED-MUTATION-PATH
-        with multi-hop chain, whereas a protected sibling calling requireAuth() must NOT flag.
-        """
+    def test_3_cross_file_call_graph_and_dead_file_detection(self) -> None:
+        """Traces multi-hop Entrypoint -> Service -> Repo call chains with exact spans and flags unreferenced files."""
         with tempfile.TemporaryDirectory() as tmp:
             write_fixture_files(
                 tmp,
                 {
                     "package.json": '{"name":"fixture-callgraph"}',
-                    "src/lib/auth.ts": """
-export async function requireAuth(req: any) {
-  return { userId: "u_1" };
+                    "src/lib/invoiceRepo.ts": """
+export async function deleteInvoice(db: any, id: string) {
+  return await db.from("invoices").delete().eq("id", id);
 }
 """,
-                    "src/lib/billing.ts": """
-export async function chargeAndDelete(supabaseAdmin: any, accountId: string) {
-  // service_role privileged write
-  const role = "service_role";
-  await supabaseAdmin.from("invoices").delete().eq("account_id", accountId);
-  return role;
+                    "src/lib/billingService.ts": """
+import { deleteInvoice } from "./invoiceRepo";
+export async function cancelAccount(db: any, id: string) {
+  return await deleteInvoice(db, id);
 }
 """,
                     "src/app/api/billing/route.ts": """
-import { chargeAndDelete } from "../../../lib/billing";
-
-export async function POST(req: any) {
-  const { accountId } = await req.json();
-  await chargeAndDelete(globalThis.adminClient, accountId);
-  return Response.json({ deleted: true });
+import { cancelAccount } from "../../../lib/billingService";
+export async function POST(req: Request) {
+  const body = await req.json();
+  await cancelAccount(globalThis.db, body.id);
+  return Response.json({ ok: true });
 }
 """,
-                    "src/app/api/billing-safe/route.ts": """
-import { requireAuth } from "../../../lib/auth";
-import { chargeAndDelete } from "../../../lib/billing";
-
-export async function POST(req: any) {
-  await requireAuth(req);
-  const { accountId } = await req.json();
-  await chargeAndDelete(globalThis.adminClient, accountId);
-  return Response.json({ deleted: true });
+                    "src/lib/unusedLegacy.ts": """
+export function oldHelper() {
+  return 42;
 }
 """,
                 },
             )
             report = ast_analyzer.analyze_repository(tmp)
-            unprotected = [
-                h for h in report["hotspots"] if h["category"] == "UNPROTECTED-MUTATION-PATH"
-            ]
-            unprotected_files = {h["rel"] for h in unprotected}
-            self.assertIn("src/app/api/billing/route.ts", unprotected_files)
-            self.assertNotIn("src/app/api/billing-safe/route.ts", unprotected_files)
+            self.assertGreaterEqual(report["totals"]["importGraphEdges"], 2)
+            self.assertGreaterEqual(report["totals"]["callGraphEdges"], 2)
 
-            # Verify multi-hop chain in callChains
-            billing_chains = [
-                c
-                for c in report["callChains"]
-                if "src/app/api/billing/route.ts" in c["entrypoint"]
-            ]
-            self.assertTrue(billing_chains, "Expected traced call chain for billing route")
-            self.assertGreaterEqual(billing_chains[0]["hops"], 2)
-            self.assertIn("chargeAndDelete", billing_chains[0]["chain"])
+            chains = [c for c in report["callChains"] if "src/app/api/billing/route.ts" in c["entrypoint"]]
+            self.assertTrue(chains, "Expected traced multi-hop call chain from POST route")
+            self.assertEqual(chains[0]["hops"], 3)
+            self.assertIn("cancelAccount", chains[0]["chain"])
+            self.assertIn("deleteInvoice", chains[0]["chain"])
+            self.assertIn("db.from", " ".join(chains[0]["leafExternalCalls"]))
 
-    def test_4_dual_write_non_atomic(self) -> None:
-        """Handler combining DB mutation + external HTTP call without transaction/outbox/retry flags DUAL-WRITE-NON-ATOMIC."""
+            dead_files = [f for grp in report["deadPathCandidates"] for f in grp["files"]]
+            self.assertIn("src/lib/unusedLegacy.ts", dead_files)
+            self.assertNotIn("src/lib/invoiceRepo.ts", dead_files)
+
+    def test_4_multi_language_ast_and_import_resolution(self) -> None:
+        """Verifies AST symbol extraction and cross-file import resolution across 9 languages + Vue SFC."""
         with tempfile.TemporaryDirectory() as tmp:
             write_fixture_files(
                 tmp,
                 {
-                    "package.json": '{"name":"fixture-dualwrite"}',
-                    "src/services/orderService.ts": """
-export async function completeOrder(db: any, orderId: string) {
-  await db.from("orders").update({ status: "paid" }).eq("id", orderId);
-  await fetch("https://partner.example.com/ship", {
-    method: "POST",
-    body: JSON.stringify({ orderId }),
-    signal: AbortSignal.timeout(5000),
-  });
-}
-""",
+                    "pubspec.yaml": "name: courier_app\n",
+                    "lib/services/api.dart": "class ApiService { Future<void> pushOrder() async { await http.post('x'); } }\n",
+                    "lib/controllers/order_controller.dart": "import 'package:courier_app/services/api.dart';\nclass OrderController { void submit() { pushOrder(); } }\n",
+                    "composer.json": '{"name":"demo/app","autoload":{"psr-4":{"App\\\\":"app/"}}}',
+                    "app/Services/BillingService.php": "<?php\nnamespace App\\Services;\nclass BillingService { public function charge() { DB::statement('x'); } }\n",
+                    "app/Http/Controllers/OrderController.php": "<?php\nnamespace App\\Http\\Controllers;\nuse App\\Services\\BillingService;\nclass OrderController { #[Route('/orders')] public function store() { $this->b->charge(); } }\n",
+                    "app/controllers/orders_controller.rb": "require_relative '../services/audit'\nclass OrdersController < ApplicationController\n  before_action :authenticate_user!\n  def create\n    record()\n  end\nend\n",
+                    "app/services/audit.rb": "class AuditService\n  def record\n    1\n  end\nend\n",
+                    "go.mod": "module example.com/demo\n",
+                    "internal/store/store.go": "package store\nfunc Save() {}\n",
+                    "cmd/api/main.go": 'package main\nimport "example.com/demo/internal/store"\nfunc main() { store.Save() }\n',
+                    "native/billing.h": "void ping();\n",
+                    "native/engine.cpp": '#include "billing.h"\nclass Engine { public: void run() { ping(); } };\n',
+                    "Sources/App/Client.swift": "import Foundation\nclass Client { func send() {} }\n",
+                    "src/components/Card.vue": "<template>\n  <div>hi</div>\n</template>\n<script setup lang=\"ts\">\nexport function formatCard(x: string): string {\n  return x;\n}\n</script>\n",
                 },
             )
             report = ast_analyzer.analyze_repository(tmp)
-            categories = {h["category"] for h in report["hotspots"]}
-            self.assertIn("DUAL-WRITE-NON-ATOMIC", categories)
+            langs = {l["name"] for l in report["languages"]}
+            for expected in ("Dart", "PHP", "Ruby", "Go", "C++", "Swift", "Vue"):
+                self.assertIn(expected, langs, f"Missing language {expected} in {langs}")
 
-    def test_5_chronological_sql_migration_replay(self) -> None:
+            # 5 cross-file imports: Dart, PHP, Ruby, Go, C++
+            self.assertGreaterEqual(report["totals"]["importGraphEdges"], 5)
+            self.assertGreaterEqual(report["totals"]["astFilesParsed"], 11)
+
+            # Verify Vue <script> line numbers are preserved 1:1 (formatCard starts on line 5)
+            vue_sym = next(s for s in report["symbols"] if s["rel"] == "src/components/Card.vue" and s["qualname"] == "formatCard")
+            self.assertEqual(vue_sym["startLine"], 5)
+
+            # Verify Rails before_action directive is preserved verbatim on controller method
+            rb_sym = next(s for s in report["symbols"] if s["qualname"] == "OrdersController.create")
+            self.assertTrue(any("before_action :authenticate_user!" in d for d in rb_sym["decorators"]))
+
+    def test_5_chronological_sql_replay_complete_unfiltered_ledger(self) -> None:
         """
-        001_init.sql: creates public.orders without RLS + SECURITY DEFINER fn without REVOKE.
-        002_fix.sql: enables RLS on public.orders + REVOKE EXECUTE ON FUNCTION FROM PUBLIC + SET search_path.
-        003_bad_policy.sql: adds permissive UPDATE policy USING (true) referencing raw_user_meta_data.
-        Expect 0 false alarms on fixed objects, and SQL-PERMISSIVE-BOLA-POLICY flagged on 003_bad_policy.sql.
+        Chronological SQL replay must report every live table and function with exact final
+        RLS, REVOKE, verbatim policy USING/WITH CHECK, SECURITY DEFINER, and search_path state,
+        while excluding session-local CREATE TEMPORARY TABLE scratch tables.
         """
         with tempfile.TemporaryDirectory() as tmp:
             write_fixture_files(
                 tmp,
                 {
                     "supabase/migrations/001_init.sql": """
-CREATE TABLE public.orders (
-  id uuid PRIMARY KEY,
-  user_id uuid NOT NULL,
-  total numeric NOT NULL
-);
-
+CREATE TABLE public.orders (id uuid PRIMARY KEY);
+CREATE TABLE public.audit_logs (id uuid PRIMARY KEY);
 CREATE OR REPLACE FUNCTION public.close_order(p_id uuid)
-RETURNS void
-LANGUAGE plpgsql
-SECURITY DEFINER
-AS $$
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
 BEGIN
-  UPDATE public.orders SET total = 0 WHERE id = p_id;
+  UPDATE public.orders SET id = p_id;
 END;
 $$;
 """,
                     "supabase/migrations/002_fix.sql": """
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.orders FROM PUBLIC;
 
 CREATE OR REPLACE FUNCTION public.close_order(p_id uuid)
-RETURNS void
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $$
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
-  UPDATE public.orders SET total = 0 WHERE id = p_id;
+  UPDATE public.orders SET id = p_id;
 END;
 $$;
-
 REVOKE ALL ON FUNCTION public.close_order(uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.close_order(uuid) FROM anon;
 GRANT EXECUTE ON FUNCTION public.close_order(uuid) TO service_role;
 
-CREATE TEMPORARY TABLE orders_backfill_scratch ON COMMIT DROP AS
-SELECT id FROM public.orders;
+CREATE TEMPORARY TABLE orders_backfill_scratch ON COMMIT DROP AS SELECT id FROM public.orders;
 """,
-                    "supabase/migrations/003_bad_policy.sql": """
-CREATE POLICY orders_bad_update
-ON public.orders
-FOR UPDATE
-TO authenticated
+                    "supabase/migrations/003_policies.sql": """
+CREATE POLICY orders_update_all ON public.orders
+FOR UPDATE TO authenticated
 USING (true)
-WITH CHECK ((auth.jwt() -> 'raw_user_meta_data' ->> 'role') = 'admin');
+WITH CHECK (auth.uid() = id);
 """,
                 },
             )
             report = ast_analyzer.analyze_repository(tmp)
-            hotspots = report["hotspots"]
-            categories = {h["category"] for h in hotspots}
+            sql = report["sql"]
+            self.assertEqual(sql["totalTables"], 2)  # scratch temp table excluded; both live tables shown
+            self.assertEqual(sql["rlsEnabledTables"], 1)
 
-            # 002_fix.sql fixed RLS and SECURITY DEFINER exposure -> must NOT alarm
-            self.assertNotIn("SQL-MISSING-RLS", categories)
-            self.assertNotIn("SQL-DEFINER-EXPOSURE", categories)
-            self.assertEqual(report["sql"]["rlsEnabledTables"], 1)
-            self.assertEqual(len(report["sql"]["tablesWithoutRls"]), 0)
+            by_tbl = {t["key"]: t for t in sql["tables"]}
+            self.assertTrue(by_tbl["public.orders"]["rlsEnabled"])
+            self.assertTrue(by_tbl["public.orders"]["revokedPublic"])
+            self.assertFalse(by_tbl["public.audit_logs"]["rlsEnabled"])
 
-            # 003_bad_policy.sql introduced permissive UPDATE policy + raw_user_meta_data -> MUST alarm
-            self.assertIn("SQL-PERMISSIVE-BOLA-POLICY", categories)
-            bola_hits = [h for h in hotspots if h["category"] == "SQL-PERMISSIVE-BOLA-POLICY"]
-            self.assertTrue(
-                any("003_bad_policy.sql" in h["rel"] for h in bola_hits),
-                f"Expected 003_bad_policy.sql in BOLA hits, got: {bola_hits}",
-            )
+            pols = by_tbl["public.orders"]["policies"]
+            self.assertEqual(len(pols), 1)
+            self.assertEqual(pols[0]["command"], "UPDATE")
+            self.assertEqual(pols[0]["using"], "true")
+            self.assertEqual(pols[0]["with_check"], "auth.uid() = id")
 
-    def test_6_expanded_languages_dart_php_ruby_swift_cpp_vue(self) -> None:
+            fn = next(f for f in sql["functions"] if f["key"] == "public.close_order")
+            self.assertTrue(fn["securityDefiner"])
+            self.assertTrue(fn["hasSearchPath"])
+            self.assertTrue(fn["revokedPublic"])
+            self.assertTrue(fn["isMutating"])
+            self.assertIn("service_role", fn["grantedRoles"])
+
+    def test_6_zero_suppression_guarantee(self) -> None:
         """
-        Expanded languages (Dart/Flutter, PHP/Laravel, Ruby/Rails, Swift, C++, Vue) must receive
-        first-class AST symbol extraction, cross-file import/call-graph resolution, and taint/XSS checks.
+        Option A must NEVER suppress or hide symbols, calls, or gateway config based on names like
+        `notes.delete`, `fetch(input, init)`, `verify_jwt = true`, or `process.env.API_URL`.
         """
         with tempfile.TemporaryDirectory() as tmp:
             write_fixture_files(
                 tmp,
                 {
-                    "pubspec.yaml": "name: courier_app\n",
-                    "lib/services/api.dart": """
-class ApiService {
-  Future<void> pushOrder(dynamic req) async {
-    final target = req.query['callback'];
-    await http.post(target);
-  }
-}
-""",
-                    "lib/controllers/order_controller.dart": """
-import 'package:courier_app/services/api.dart';
-
-class OrderController {
-  Future<void> submit(dynamic req) async {
-    await pushOrder(req);
-  }
-}
-""",
-                    "composer.json": '{"name":"demo/app","autoload":{"psr-4":{"App\\\\":"app/"}}}',
-                    "app/Services/BillingService.php": """<?php
-namespace App\\Services;
-class BillingService {
-    public function charge($id) {
-        DB::statement("DELETE FROM invoices WHERE id = " . $_GET['id']);
-    }
-}
-""",
-                    "app/Http/Controllers/OrderController.php": """<?php
-namespace App\\Http\\Controllers;
-use App\\Services\\BillingService;
-class OrderController {
-    #[Route('/orders', methods: ['POST'])]
-    public function store(Request $request) {
-        $url = $request->input('webhook_url');
-        Http::post($url);
-        DB::select("SELECT * FROM orders WHERE id = " . $request->query('id'));
-        $this->billing->charge($request->input('id'));
-    }
-}
-""",
-                    "app/controllers/orders_controller.rb": """
-require_relative '../services/audit'
-class OrdersController < ApplicationController
-  before_action :authenticate_user!
-  def create
-    ActiveRecord::Base.connection.execute("SELECT * FROM orders WHERE id = #{params[:id]}")
-  end
-end
-""",
-                    "app/services/audit.rb": """
-class AuditService
-  def record(id)
-    id
-  end
-end
-""",
-                    "Sources/App/ApiClient.swift": """
-import Foundation
-class ApiClient {
-  func callUpstream(req: URLRequest) async throws {
-    let target = req.url
-    try await URLSession.shared.data(for: target)
-  }
-}
-""",
-                    "native/engine.cpp": """
-#include "billing.h"
-class NativeEngine {
-public:
-  void runCmd(Request req) {
-    auto cmd = req.body;
-    system(cmd);
-  }
-};
-""",
-                    "native/billing.h": "void ping();\n",
-                    "src/components/Preview.vue": """<template>
-  <div v-html="rawHtml"></div>
-</template>
-<script setup lang="ts">
-export function formatPreview(raw: string): string {
-  return raw;
-}
-</script>
-""",
-                },
-            )
-            report = ast_analyzer.analyze_repository(tmp)
-            langs = {l["name"] for l in report["languages"]}
-            for expected in ("Dart", "PHP", "Ruby", "Swift", "C++", "Vue"):
-                self.assertIn(expected, langs, f"Missing language {expected} in {langs}")
-
-            # Verify cross-file import graph edges resolved across Dart, PHP, Ruby, C++
-            self.assertGreaterEqual(report["totals"]["importGraphEdges"], 4)
-            self.assertGreaterEqual(report["totals"]["astFilesParsed"], 9)
-
-            hotspots = report["hotspots"]
-            by_file_cat = {(h["rel"], h["category"]) for h in hotspots}
-            self.assertIn(("lib/services/api.dart", "SSRF-TAINT"), by_file_cat)
-            self.assertIn(("app/Http/Controllers/OrderController.php", "SSRF-TAINT"), by_file_cat)
-            self.assertIn(("app/Http/Controllers/OrderController.php", "SQL-INJECTION-TAINT"), by_file_cat)
-            self.assertIn(("app/controllers/orders_controller.rb", "SQL-INJECTION-TAINT"), by_file_cat)
-            self.assertIn(("native/engine.cpp", "CMD-OR-CODE-INJECTION-TAINT"), by_file_cat)
-            self.assertIn(("src/components/Preview.vue", "XSS-UNSAFE-SINK"), by_file_cat)
-
-    def test_7_no_false_alarm_on_fetch_wrapper_or_guarded_edge_helpers(self) -> None:
-        """
-        1. Custom SDK fetch wrapper `fetch: (input, init) => fetch(input, init)` must NOT flag SSRF-TAINT.
-        2. Edge Function protected by `verify_jwt = true` + entrypoint auth guard calling multiple
-           internal service_role helpers must produce 0 PRIVILEGED-CLIENT-WRITE spam.
-        3. Unguarded `verify_jwt = false` Edge Function with service_role writes must produce
-           exactly 1 consolidated PRIVILEGED-CLIENT-WRITE hotspot for that file.
-        """
-        with tempfile.TemporaryDirectory() as tmp:
-            write_fixture_files(
-                tmp,
-                {
-                    "package.json": '{"name":"fixture-precision"}',
-                    "supabase/config.toml": """
-[functions.solo-game]
-verify_jwt = true
-
-[functions.public-hook]
-verify_jwt = false
-""",
-                    "src/app/api/auth/session/route.ts": """
-async function restore(access_token: string, refresh_token: string) {
-  const client = createClient(supabaseUrl, publishableKey, {
-    global: {
-      fetch: (input, init) =>
-        fetch(input, {
-          ...init,
-          cache: "no-store",
-          signal: AbortSignal.timeout(10000),
-        }),
-    },
-  });
-  return client.auth.setSession({ access_token, refresh_token });
-}
-""",
+                    "package.json": '{"name":"fixture-zero-suppression"}',
+                    "supabase/config.toml": "[functions.solo-game]\nverify_jwt = true\n",
                     "supabase/functions/solo-game/index.ts": """
-function openGame(supabaseAdmin: any, id: string) {
-  const role = "service_role";
-  return supabaseAdmin.rpc("solo_open", { id, role });
-}
-function commitMove(supabaseAdmin: any, id: string) {
-  const role = "service_role";
-  return supabaseAdmin.rpc("solo_commit", { id, role });
+function removeNote(notes: any, id: string) {
+  return notes.delete(id);
 }
 Deno.serve(async (req: Request) => {
-  const user = await requireAuthenticatedUser(req);
-  await openGame(admin, user.id);
-  await commitMove(admin, user.id);
-  return new Response("ok");
-});
-""",
-                    "supabase/functions/public-hook/index.ts": """
-function writeA(supabaseAdmin: any, id: string) {
-  const role = "service_role";
-  return supabaseAdmin.from("events").insert({ id, role });
-}
-function writeB(supabaseAdmin: any, id: string) {
-  const role = "service_role";
-  return supabaseAdmin.from("events").update({ id, role });
-}
-Deno.serve(async (req: Request) => {
-  await writeA(admin, "1");
-  await writeB(admin, "2");
+  await removeNote(dbNotes, "1");
+  await fetch(process.env.INTERNAL_API + "/" + req.url);
   return new Response("ok");
 });
 """,
                 },
             )
             report = ast_analyzer.analyze_repository(tmp)
-            hotspots = report["hotspots"]
+            # Zero heuristic hotspot list in Option A
+            self.assertNotIn("hotspots", report)
+            # Gateway config reported verbatim as a config fact
+            self.assertEqual(report["supabaseVerifyJwt"].get("solo-game"), True)
+            # `notes.delete` and `fetch` are faithfully reported with zero suppression
+            rm_sym = next(s for s in report["symbols"] if s["qualname"] == "removeNote")
+            self.assertIn("notes.delete", rm_sym["externalCalls"])
+            ep = next(e for e in report["entrypoints"] if e["rel"] == "supabase/functions/solo-game/index.ts")
+            self.assertIn("fetch", ep["externalCalls"])
+            self.assertIn("notes.delete", ep["externalCalls"])
 
-            # 1. No SSRF false positive on fetch(input, init) wrapper
-            ssrf_hits = [h for h in hotspots if h["category"] == "SSRF-TAINT"]
-            self.assertEqual(ssrf_hits, [], f"Unexpected SSRF false positive: {ssrf_hits}")
-
-            # 2. No helper-spam on verify_jwt=true + requireAuthenticatedUser solo-game
-            priv_hits = [h for h in hotspots if h["category"] == "PRIVILEGED-CLIENT-WRITE"]
-            priv_files = [h["rel"] for h in priv_hits]
-            self.assertNotIn("supabase/functions/solo-game/index.ts", priv_files)
-
-            # 3. Exactly 1 consolidated alert on unguarded verify_jwt=false public-hook
-            self.assertEqual(priv_files.count("supabase/functions/public-hook/index.ts"), 1)
-
-    def test_8_outbound_request_types_and_all_caller_paths_guard(self) -> None:
-        """
-        Part A: Outbound Request helpers (`fetchWithRetry(req: Request)`), `: Request` return types,
-                and safe `req.nextUrl.origin` / `req.signal` must NOT fire false SSRF-TAINT;
-                real `await req.json()` and `"use server"` Server Action params MUST fire SSRF-TAINT.
-        Part B: A shared `service_role` helper called by BOTH a guarded route and an unguarded route
-                must STILL be flagged with PRIVILEGED-CLIENT-WRITE (all caller paths must be guarded).
-        """
-        with tempfile.TemporaryDirectory() as tmp:
-            write_fixture_files(
-                tmp,
-                {
-                    "package.json": '{"name":"fixture-strict-taint-and-all-callers"}',
-                    "src/lib/httpClient.ts": """
-export async function fetchWithRetry(req: Request) {
-  return await fetch(req, { signal: AbortSignal.timeout(5000) });
-}
-export function buildUpstream(input: { url: string }): Request {
-  fetch(input.url, { signal: AbortSignal.timeout(5000) });
-  return new Request("https://api.example.com/v1");
-}
-""",
-                    "src/app/api/health/route.ts": """
-export async function POST(req: NextRequest) {
-  const internal = new URL("/api/ping", req.nextUrl.origin);
-  await fetch(internal, { signal: req.signal });
-  return Response.json({ ok: true });
-}
-""",
-                    "src/app/api/real-ssrf/route.ts": """
-export async function POST(req: NextRequest) {
-  const { callbackUrl } = await req.json();
-  await fetch(callbackUrl);
-  return Response.json({ ok: true });
-}
-""",
-                    "src/actions/hooks.ts": """
-"use server";
-export async function runWebhook(targetUrl: string) {
-  await fetch(targetUrl);
-}
-""",
-                    "src/lib/adminWrite.ts": """
-export async function wipeRecord(supabaseAdmin: any, id: string) {
-  const role = "service_role";
-  await supabaseAdmin.from("records").delete().eq("id", id);
-  return role;
-}
-""",
-                    "src/app/api/admin/wipe/route.ts": """
-import { wipeRecord } from "../../../../lib/adminWrite";
-export async function POST(req: NextRequest) {
-  await requireAdmin(req);
-  await wipeRecord(admin, "1");
-  return Response.json({ ok: true });
-}
-""",
-                    "src/app/api/orders/wipe/route.ts": """
-import { wipeRecord } from "../../../../lib/adminWrite";
-export async function POST(req: NextRequest) {
-  await wipeRecord(admin, "1");
-  return Response.json({ ok: true });
-}
-""",
-                },
-            )
-            report = ast_analyzer.analyze_repository(tmp)
-            hotspots = report["hotspots"]
-
-            ssrf_files = {h["rel"] for h in hotspots if h["category"] == "SSRF-TAINT"}
-            self.assertNotIn("src/lib/httpClient.ts", ssrf_files)
-            self.assertNotIn("src/app/api/health/route.ts", ssrf_files)
-            self.assertIn("src/app/api/real-ssrf/route.ts", ssrf_files)
-            self.assertIn("src/actions/hooks.ts", ssrf_files)
-
-            priv_files = {h["rel"] for h in hotspots if h["category"] == "PRIVILEGED-CLIENT-WRITE"}
-            self.assertIn("src/lib/adminWrite.ts", priv_files)
-
-            unprot_files = {h["rel"] for h in hotspots if h["category"] == "UNPROTECTED-MUTATION-PATH"}
-            self.assertIn("src/app/api/orders/wipe/route.ts", unprot_files)
-            self.assertNotIn("src/app/api/admin/wipe/route.ts", unprot_files)
+            md = ast_analyzer.format_markdown(report)
+            self.assertIn("Pure Structural AST, Call-Graph & SQL X-Ray Map", md)
+            self.assertIn("notes.delete", md)
+            self.assertIn("solo-game: verify_jwt=true", md)
 
 
 if __name__ == "__main__":
